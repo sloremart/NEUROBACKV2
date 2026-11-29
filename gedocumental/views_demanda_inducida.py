@@ -680,13 +680,21 @@ def _mapear_servicio_excel(nombre_db):
         return 'Ecografías y Doppler'
     if ('FISIATR' in n or 'PROCEDIM' in n) and ('POTENCIAL' in n or 'EMG' in n):
         return 'Procedimientos de fisiatría(Potenciales)'
+    # Consultas (neurología + fisiatría) van al grupo de consultas, no a procedimientos
+    if 'CONSUL' in n:
+        if 'INFILTR' in n:
+            return 'Consultas,Bloqueos,Inyecciones,Infiltraciones'
+        return 'Consultas,Bloqueos,Inyecciones'
+    # Procedimientos de neurología (bloqueos, inyecciones, infiltraciones) → consultas/infiltraciones
+    if 'PROCEDIM' in n and 'NEUROLOG' in n:
+        return 'Consultas,Bloqueos,Inyecciones,Infiltraciones'
     if 'FISIATR' in n or ('PROCEDIM' in n and 'FISIAT' in n):
         return 'Procedimientos de fisiatría'
     if 'MEDIC' in n or 'APLICAC' in n:
         return 'Aplicación de medicamentos'
     if 'INFILTR' in n:
         return 'Consultas,Bloqueos,Inyecciones,Infiltraciones'
-    if 'BLOQUEO' in n or 'INYECC' in n or 'CONSUL' in n:
+    if 'BLOQUEO' in n or 'INYECC' in n:
         return 'Consultas,Bloqueos,Inyecciones'
     return None
 
