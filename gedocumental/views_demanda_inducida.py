@@ -652,7 +652,7 @@ _CAPACIDAD_EXCEL = {
     'RX':                                            (3456,  'estudios'),
     'RESONANCIAS':                                   (1080,  'estudios'),
     'PET-CT':                                        (280,   'estudios'),
-    'Ecografías y Doppler':                          (1680,  'estudios'),
+    'Ecografías y Doppler':                          (1680,  'espacios'),
     'Procedimientos de fisiatría(Potenciales)':       (200,   'estudios'),
     'Procedimientos de fisiatría':                   (1200,  'espacios'),
     'Aplicación de medicamentos':                    (1080,  'estudios'),
@@ -676,7 +676,7 @@ def _mapear_servicio_excel(nombre_db):
         return 'RESONANCIAS'
     if 'PET' in n:
         return 'PET-CT'
-    if 'ECOGRAF' in n:
+    if 'ECOGRAF' in n or 'DOPPLER' in n:
         return 'Ecografías y Doppler'
     if ('FISIATR' in n or 'PROCEDIM' in n) and ('POTENCIAL' in n or 'EMG' in n):
         return 'Procedimientos de fisiatría(Potenciales)'
