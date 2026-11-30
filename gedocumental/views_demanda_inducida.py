@@ -653,8 +653,7 @@ _CAPACIDAD_EXCEL = {
     'RESONANCIAS':                                   (1080,  'estudios'),
     'PET-CT':                                        (280,   'estudios'),
     'Ecografías y Doppler':                          (1680,  'espacios'),
-    'Procedimientos de fisiatría(Potenciales)':       (200,   'estudios'),
-    'Procedimientos de fisiatría':                   (1200,  'espacios'),
+    'Procedimientos de fisiatría':                   (1400,  'espacios'),
     'Aplicación de medicamentos':                    (1080,  'estudios'),
     'Consultas,Bloqueos,Inyecciones,Infiltraciones': (5040,  'espacios'),
     'Consultas,Bloqueos,Inyecciones':                (1680,  'espacios'),
@@ -678,8 +677,6 @@ def _mapear_servicio_excel(nombre_db):
         return 'PET-CT'
     if 'ECOGRAF' in n or 'DOPPLER' in n:
         return 'Ecografías y Doppler'
-    if ('FISIATR' in n or 'PROCEDIM' in n) and ('POTENCIAL' in n or 'EMG' in n):
-        return 'Procedimientos de fisiatría(Potenciales)'
     # Consultas (neurología + fisiatría) van al grupo de consultas, no a procedimientos
     if 'CONSUL' in n:
         if 'INFILTR' in n:
