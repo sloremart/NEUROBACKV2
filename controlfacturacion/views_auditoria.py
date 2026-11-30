@@ -200,6 +200,12 @@ def construir(periodo: str) -> dict:
     lumier_cargado = bool(estudios)
     imagen = [l for l in lineas if h.es_imagen(l['cod_servicio'])]
     pareja, otro_cups, sin_pareja = h.cruzar_lumier(imagen, estudios) if lumier_cargado else ({}, {}, [])
+    # Imágenes a nombre de un médico que no las lee (ej. RX a un fisiatra): error de la admisión en SIESA. Si Lumier
+    # dice quién lo leyó se le paga a ese radiólogo (más abajo); si no, la línea se descarta
+    lineas = [l for l in lineas
+              if l['sis_deta_id'] in pareja or l['sis_deta_id'] in otro_cups
+              or not h.imagen_fuera_de_especialidad(l['cod_servicio'], l['descripcion'],
+                                                    medicos.get(l['cod_medico_zeus'], {}).get('especialidad'))]
     resoluciones = {r.clave: r for r in ResolucionLumier.objects.filter(periodo=periodo)}
 
     tarifas = defaultdict(list)

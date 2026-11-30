@@ -116,6 +116,22 @@ def excluido_medico(cod_servicio, cod_medico) -> bool:
     return cups_base(cod_servicio) in {norm_cups(c) for c in EXCLUIDOS_POR_MEDICO.get(cod_medico, ())}
 
 
+# Especialidades que leen imágenes (radiología, imágenes diagnósticas, ecografías de ginecología, PET de medicina
+# nuclear). Un examen de imágenes a nombre de otra especialidad (ej. RX a un fisiatra) es un error de la admisión
+# en SIESA y no se le cuenta a ese médico (regla 2026-11-30)
+ESPECIALIDADES_IMAGEN = r'RADIOLOG|IMAGENES|GINECOLOG|NUCLEAR'
+CATEGORIAS_IMAGEN = ('RADIOGRAFÍA (RX)', 'TOMOGRAFÍA (TAC)', 'RESONANCIA', 'ECOGRAFÍA', 'DOPPLER', 'MAMOGRAFÍA',
+                     'PET-CT', 'OTRAS IMÁGENES')
+
+
+def imagen_fuera_de_especialidad(cod_servicio, descripcion, especialidad) -> bool:
+    """Examen de imágenes registrado a un médico cuya especialidad no lee imágenes (sin especialidad: no se juzga)."""
+    esp = plano(especialidad)
+    if not esp or re.search(ESPECIALIDADES_IMAGEN, esp):
+        return False
+    return categoria(cod_servicio, descripcion) in CATEGORIAS_IMAGEN
+
+
 def es_bloqueo(cod_servicio) -> bool:
     return cups_base(cod_servicio) in CUPS_BLOQUEO
 

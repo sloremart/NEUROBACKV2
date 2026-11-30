@@ -270,3 +270,23 @@ class ErroresResultadoTests(SimpleTestCase):
         self.assertEqual(medicos_del_error('Resultado de RX CADERA no corresponde', lineas), {11})
         self.assertEqual(medicos_del_error('Nombre del usuario incorrecto', lineas), {3, 11})
         self.assertEqual(medicos_del_error('x', lineas[:1]), {3})
+
+
+class ImagenFueraDeEspecialidadTests(SimpleTestCase):
+    def test_rx_a_fisiatra_se_descarta(self):
+        self.assertTrue(h.imagen_fuera_de_especialidad('873210', 'RADIOGRAFIA DE MANO',
+                                                       'MEDICINA FISICA Y REHABILITACION'))
+
+    def test_por_descripcion(self):
+        self.assertTrue(h.imagen_fuera_de_especialidad('1005927-3', 'RADIOGRAFIA DE CADERA COMPARATIVA', 'NEUROLOGIA'))
+
+    def test_especialidades_que_leen_imagenes(self):
+        self.assertFalse(h.imagen_fuera_de_especialidad('873210', 'RADIOGRAFIA DE MANO',
+                                                        'RADIOLOGIA E IMÁGENES DIAGNOSTICAS'))
+        self.assertFalse(h.imagen_fuera_de_especialidad('881302', 'ECOGRAFIA DE ABDOMEN', 'GINECOLOGIA Y OBSTETRICIA'))
+        self.assertFalse(h.imagen_fuera_de_especialidad('921401', 'PET-TC', 'MEDICINA NUCLEAR'))
+
+    def test_procedimiento_propio_y_sin_especialidad(self):
+        self.assertFalse(h.imagen_fuera_de_especialidad('954626', 'POTENCIALES EVOCADOS',
+                                                        'MEDICINA FISICA Y REHABILITACION'))
+        self.assertFalse(h.imagen_fuera_de_especialidad('873210', 'RADIOGRAFIA DE MANO', ''))
