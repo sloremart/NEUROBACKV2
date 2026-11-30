@@ -1,0 +1,42 @@
+"""
+Lee el médico que firma los RESULTADOS de las admisiones de un mes (auditoría de honorarios, mes vencido).
+
+    python manage.py leer_medicos_resultados                      # mes anterior
+    python manage.py leer_medicos_resultados --periodo 2026-10
+    python manage.py leer_medicos_resultados --admision 34102 --forzar
+"""
+
+from django.core.management.base import BaseCommand
+
+from controlfacturacion.services import honorarios as h
+from controlfacturacion.services import medico_resultado as mres
+
+
+class Command(BaseCommand):
+    help = 'Lee el médico que firma los RESULTADOS de las admisiones del mes (auditoría de honorarios)'
+
+    def add_arguments(self, parser):
+        parser.add_argument('--periodo', default='', help='YYYY-MM (por defecto el mes anterior)')
+        parser.add_argument('--admision', type=int, nargs='*', help='Solo estas admisiones')
+        parser.add_argument('--forzar', action='store_true', help='Vuelve a leer los ya leídos')
+
+    def handle(self, *args, **o):
+        if o['admision']:
+            estudios = set(o['admision'])
+        else:
+            from controlfacturacion.views_auditoria import _lineas_zeus
+            periodo = o['periodo'] or h.periodo_anterior()
+            estudios = {l['estudio'] for l in _lineas_zeus(periodo)}
+            self.stdout.write(f'{periodo}: {len(estudios)} admisiones')
+
+        def progreso(hechos, total):
+            if hechos % 50 == 0 or hechos == total:
+                self.stdout.write(f'  {hechos}/{total}')
+
+        conteo = mres.procesar(estudios, forzar=o['forzar'], progreso=progreso)
+        self.stdout.write(self.style.SUCCESS(
+            f"Resultados: {conteo['archivos']} | leídos ahora: {conteo['leidos']} | sin médico identificado: "
+            f"{conteo['sin_medico']} | errores: {conteo['errores']}"))
+        if o['admision']:
+            for e, x in sorted(mres.medicos_por_estudio(estudios).items()):
+                self.stdout.write(f"  {e}: médicos {sorted(x['cods'])} | leído: {' | '.join(x['nombres'])}")

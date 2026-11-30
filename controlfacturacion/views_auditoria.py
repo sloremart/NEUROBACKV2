@@ -20,6 +20,9 @@ Reglas en controlfacturacion/services/honorarios.py.
 import io
 import os
 import re
+import tempfile
+import threading
+import time
 from collections import defaultdict
 from copy import copy
 from decimal import Decimal, InvalidOperation
@@ -32,6 +35,7 @@ from rest_framework.permissions import IsAuthenticated
 from gedocumental.services.ai_revision import _reparar_texto
 from .models import AuditoriaCierre, AuditoriaLinea, LumierEstudio, ResolucionLumier, TarifaHonorario
 from .services import honorarios as h
+from .services import medico_resultado as mres
 
 PLANTILLAS = os.path.join(os.path.dirname(__file__), 'plantillas')
 SIN_MEDICO = 0
@@ -222,8 +226,10 @@ def construir(periodo: str) -> dict:
     lineas += _lineas_agenda(periodo, valor_hora)
     decisiones = {d.sis_deta_id: d for d in AuditoriaLinea.objects.filter(
         sis_deta_id__in=[l['sis_deta_id'] for l in lineas])} if lineas else {}
+    # Médico que firma los RESULTADOS de cada admisión (leído con leer_medicos_resultados / botón de la pestaña)
+    res_medico = mres.medicos_por_estudio({l['estudio'] for l in lineas if l['tipo'] == 'SERVICIO'})
 
-    hallazgos = []
+    hallazgos, hallazgos_resultado = [], []
     for l in lineas:
         sid, alertas = l['sis_deta_id'], []
         l['cod_medico'] = l['cod_medico_zeus']
@@ -264,6 +270,31 @@ def construir(periodo: str) -> dict:
             hallazgos.append(dict(base_hallazgo, clave=f"SZ:{sid}", tipo='SOLO_ZEUS', medico_lumier=''))
             if f"SZ:{sid}" not in resoluciones:
                 alertas.append('No está en Lumier')
+
+        # El médico al que se le paga debe ser el que firma el RESULTADO de la admisión (regla 2026-11-30)
+        mr = res_medico.get(l['estudio'])
+        if (mr and l['tipo'] == 'SERVICIO' and l['cod_medico'] != SIN_MEDICO
+                and h.valida_medico_resultado(l['cod_servicio'], l['descripcion'])):
+            base_res = dict(base_hallazgo, medico_pagado=medicos.get(l['cod_medico'], {}).get('nombre', ''),
+                            cod_medico_pagado=l['cod_medico'], leido=' | '.join(mr['nombres']))
+            if mr['cods'] and l['cod_medico'] not in mr['cods']:
+                clave = f"MR:{sid}"
+                unico = next(iter(mr['cods'])) if len(mr['cods']) == 1 else None
+                nombres_res = ', '.join(sorted(medicos.get(c, {}).get('nombre', str(c)) for c in mr['cods']))
+                hallazgos_resultado.append(dict(base_res, clave=clave, tipo='MEDICO_RESULTADO',
+                                                medico_resultado=nombres_res, cod_medico_resultado=unico))
+                res = resoluciones.get(clave)
+                if res and res.decision == 'RESULTADO' and unico:
+                    l['medico_agenda'] = medicos.get(l['cod_medico'], {}).get('nombre', 'Sin médico')
+                    l['cod_medico'] = unico
+                elif not res:
+                    alertas.append(f"El resultado lo firma {nombres_res}")
+            elif not mr['cods'] and mr['sin_leer'] < mr['archivos']:
+                clave = f"RS:{sid}"
+                hallazgos_resultado.append(dict(base_res, clave=clave, tipo='RESULTADO_SIN_MEDICO',
+                                                medico_resultado='', cod_medico_resultado=None))
+                if clave not in resoluciones:
+                    alertas.append('No se identificó el médico en el resultado')
 
         l['por_horas'] = False
         if l['tipo'] == 'AGENDA':
@@ -332,8 +363,16 @@ def construir(periodo: str) -> dict:
             # Se paga a Lumier sin intervención (el radiólogo de Lumier es quien leyó el examen)
             x.update(decision='LUMIER', automatico=True, validado_por='Automático',
                      nota='Se paga al radiólogo que leyó en Lumier')
+    for x in hallazgos_resultado:
+        r = resoluciones.get(x['clave'])
+        x.update(decision=r.decision if r else '', nota=r.nota if r else '', validado_por=r.usuario if r else '')
+    estudios_servicio = {l['estudio'] for l in lineas if l['tipo'] == 'SERVICIO'}
     return {'lineas': lineas, 'medicos': medicos, 'hallazgos': hallazgos, 'lumier_cargado': lumier_cargado,
-            'lumier_estudios': len(estudios), 'valor_hora': valor_hora}
+            'lumier_estudios': len(estudios), 'valor_hora': valor_hora, 'hallazgos_resultado': hallazgos_resultado,
+            'resultados': {'admisiones': len(estudios_servicio),
+                           'con_resultado': sum(1 for e in estudios_servicio if e in res_medico),
+                           'sin_leer': sum(1 for e in estudios_servicio
+                                           if e in res_medico and res_medico[e]['sin_leer'])}}
 
 
 def _texto_tarifa(t) -> str:
@@ -991,7 +1030,7 @@ def resolver_lumier(request):
     periodo = _periodo(request)
     clave = str(request.data.get('clave') or '')
     decision = request.data.get('decision') or ''
-    if not re.fullmatch(r'(MD|SL|SZ|CD):\d+', clave):
+    if not re.fullmatch(r'(MD|SL|SZ|CD|MR|RS):\d+', clave):
         return JsonResponse({'error': 'Hallazgo no válido'}, status=400)
     if decision == '':
         ResolucionLumier.objects.filter(clave=clave).delete()
@@ -1147,3 +1186,69 @@ def errores_resultados(request):
     categorias = ([{'clave': c, 'texto': n} for c, n, _ in CATEGORIAS_ERROR_RESULTADO]
                   + [{'clave': CATEGORIA_ERROR_OTRO[0], 'texto': CATEGORIA_ERROR_OTRO[1]}])
     return JsonResponse({'periodo': periodo, 'medicos': medicos_salida, 'errores': filas, 'categorias': categorias})
+
+
+# ── médico del resultado ─────────────────────────────────────────────────────
+# Mes vencido: el médico al que se le paga cada línea debe ser el que firma el RESULTADO cargado en GE para esa
+# admisión. Los PDFs se leen una vez (botón "Leer resultados" o comando leer_medicos_resultados) y lo leído queda en
+# MedicoResultado.
+_BLOQUEO_LECTURA = os.path.join(tempfile.gettempdir(), 'auditoria_leer_resultados.lock')
+_LECTURA_MAX_SEG = 3 * 3600
+
+
+def _leyendo() -> str:
+    """Periodo que se está leyendo ('' si no hay lectura en curso)."""
+    try:
+        if time.time() - os.path.getmtime(_BLOQUEO_LECTURA) < _LECTURA_MAX_SEG:
+            with open(_BLOQUEO_LECTURA, encoding='utf-8') as f:
+                return f.read().strip()
+    except OSError:
+        pass
+    return ''
+
+
+def _leer_en_segundo_plano(periodo: str, estudios: set):
+    from django.db import connections as conns
+    try:
+        def progreso(hechos, total):
+            if hechos % 20 == 0:
+                os.utime(_BLOQUEO_LECTURA)   # sigue viva
+        mres.procesar(estudios, progreso=progreso)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception('Falló la lectura de médicos de resultados de %s', periodo)
+    finally:
+        try:
+            os.remove(_BLOQUEO_LECTURA)
+        except OSError:
+            pass
+        conns.close_all()
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def resultados_medico(request):
+    periodo = _periodo(request)
+    datos = construir(periodo)
+    salida = []
+    for x in datos['hallazgos_resultado']:
+        y = dict(x)
+        y['fecha'] = x['fecha'].isoformat() if x.get('fecha') else None
+        salida.append(y)
+    orden = {'MEDICO_RESULTADO': 0, 'RESULTADO_SIN_MEDICO': 1}
+    salida.sort(key=lambda x: (bool(x['decision']), orden.get(x['tipo'], 9), x['fecha'] or ''))
+    return JsonResponse({'periodo': periodo, 'hallazgos': salida, 'resultados': datos['resultados'],
+                         'leyendo': _leyendo() == periodo})
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def leer_resultados_medico(request):
+    periodo = _periodo(request)
+    if _leyendo():
+        return JsonResponse({'ok': True, 'leyendo': True, 'mensaje': 'Ya hay una lectura en curso'})
+    estudios = {l['estudio'] for l in _lineas_zeus(periodo)}
+    with open(_BLOQUEO_LECTURA, 'w', encoding='utf-8') as f:
+        f.write(periodo)
+    threading.Thread(target=_leer_en_segundo_plano, args=(periodo, estudios), daemon=True).start()
+    return JsonResponse({'ok': True, 'leyendo': True, 'admisiones': len(estudios)})

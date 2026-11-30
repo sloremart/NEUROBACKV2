@@ -265,9 +265,11 @@ class LumierEstudio(models.Model):
 class ResolucionLumier(models.Model):
     """Validación manual de un hallazgo del cruce Lumier ↔ Zeus."""
     DECISIONES = [('ZEUS', 'Se paga al médico de Zeus'), ('LUMIER', 'Se paga al médico de Lumier'),
+                  ('RESULTADO', 'Se paga al médico del resultado'),
                   ('REVISADO', 'Revisado'), ('DESCARTADO', 'Descartado')]
 
-    clave    = models.CharField(max_length=40, unique=True)   # MD/CD/SZ:<sis_deta_id> | SL:<lumier_id>
+    # MD/CD/SZ:<sis_deta_id> | SL:<lumier_id> | MR/RS:<sis_deta_id> (médico del resultado)
+    clave    = models.CharField(max_length=40, unique=True)
     periodo  = models.CharField(max_length=7, db_index=True)
     decision = models.CharField(max_length=12, choices=DECISIONES)
     nota     = models.TextField(blank=True, default='')
@@ -276,3 +278,17 @@ class ResolucionLumier(models.Model):
 
     class Meta:
         db_table = 'auditoria_lumier_resolucion'
+
+
+class MedicoResultado(models.Model):
+    """Médico que firma un RESULTADO cargado en GE (leído del PDF o con la IA), para la auditoría de honorarios."""
+    archivo_id  = models.IntegerField(unique=True)                 # ArchivoFacturacion.IdArchivo
+    admision_id = models.IntegerField(db_index=True)
+    cod_medicos = models.CharField(max_length=100, blank=True, default='')   # "16,20" (Medicos.codigo)
+    nombres     = models.CharField(max_length=500, blank=True, default='')   # como se leyeron
+    modo        = models.CharField(max_length=10, blank=True, default='')    # texto | imagen | vacio
+    error       = models.CharField(max_length=300, blank=True, default='')
+    fecha       = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'auditoria_medico_resultado'

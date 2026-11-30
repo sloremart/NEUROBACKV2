@@ -132,6 +132,19 @@ def imagen_fuera_de_especialidad(cod_servicio, descripcion, especialidad) -> boo
     return categoria(cod_servicio, descripcion) in CATEGORIAS_IMAGEN
 
 
+# Líneas cuyo médico no firma el RESULTADO de la admisión (la sedación la hace el anestesiólogo y el resultado lo
+# firma quien hizo el estudio): no se validan contra el médico del resultado
+CUPS_SIN_VALIDAR_RESULTADO = ('998702',)
+NO_VALIDA_RESULTADO = r'SEDACION|ANESTESI'
+
+
+def valida_medico_resultado(cod_servicio, descripcion='') -> bool:
+    """True si el médico de la línea debe ser el que firma el RESULTADO de la admisión."""
+    if cups_base(cod_servicio) in CUPS_SIN_VALIDAR_RESULTADO:
+        return False
+    return not re.search(NO_VALIDA_RESULTADO, plano(descripcion))
+
+
 def es_bloqueo(cod_servicio) -> bool:
     return cups_base(cod_servicio) in CUPS_BLOQUEO
 

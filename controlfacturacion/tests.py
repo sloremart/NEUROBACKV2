@@ -290,3 +290,36 @@ class ImagenFueraDeEspecialidadTests(SimpleTestCase):
         self.assertFalse(h.imagen_fuera_de_especialidad('954626', 'POTENCIALES EVOCADOS',
                                                         'MEDICINA FISICA Y REHABILITACION'))
         self.assertFalse(h.imagen_fuera_de_especialidad('873210', 'RADIOGRAFIA DE MANO', ''))
+
+
+class MedicoResultadoTests(SimpleTestCase):
+    MEDICOS = [
+        {'codigo': 1, 'nombre': 'ANDRES FELIPE PRUEBA URIBE', 'especialidad': 'NEUROLOGIA'},
+        {'codigo': 2, 'nombre': 'CARLOS EJEMPLO MORA', 'especialidad': 'RADIOLOGIA E IMAGENES DIAGNOSTICAS'},
+        {'codigo': 3, 'nombre': 'LAURA FICTICIA RUIZ', 'especialidad': 'MEDICINA FISICA Y REHABILITACION'},
+        {'codigo': 4, 'nombre': 'DIANA SOPORTE PEREZ', 'especialidad': 'ENFERMERIA'},
+    ]
+
+    def test_firma_al_final(self):
+        from controlfacturacion.services.medico_resultado import medicos_en_texto
+        texto = "INFORME\nHallazgos normales\nDr. Carlos Ejemplo Mora\nMédico Radiólogo RM 12345"
+        self.assertEqual(medicos_en_texto(texto, self.MEDICOS), {2})
+
+    def test_no_cuenta_remitente_ni_impreso(self):
+        from controlfacturacion.services.medico_resultado import medicos_en_texto
+        texto = ("Médico remitente: ANDRES PRUEBA URIBE\nImpreso por: LAURA FICTICIA RUIZ\nCONCLUSION normal\n"
+                 "CARLOS EJEMPLO MORA")
+        self.assertEqual(medicos_en_texto(texto, self.MEDICOS), {2})
+
+    def test_solo_nombre_de_pila_no_basta(self):
+        from controlfacturacion.services.medico_resultado import medicos_en_texto
+        self.assertEqual(medicos_en_texto("ANDRES FELIPE vino a control", self.MEDICOS), set())
+
+    def test_enfermeria_no_es_medico(self):
+        from controlfacturacion.services.medico_resultado import medicos_en_texto
+        self.assertEqual(medicos_en_texto("DIANA SOPORTE PEREZ", self.MEDICOS), set())
+
+    def test_sedacion_no_se_valida(self):
+        self.assertFalse(h.valida_medico_resultado('998702', 'SEDACION'))
+        self.assertFalse(h.valida_medico_resultado('123456', 'ANESTESIA GENERAL'))
+        self.assertTrue(h.valida_medico_resultado('890374', 'CONSULTA DE CONTROL NEUROLOGIA'))
