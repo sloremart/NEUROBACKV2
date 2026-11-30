@@ -779,6 +779,29 @@ def capacidad_instalada_view(request):
             """, [fecha_ini, fecha_fin])
             _canceladas_map = {row[0]: row[1] for row in cur.fetchall()}
 
+            # 2c. Potenciales evocados dentro de PROCEDIMIENTOS FISIATRIA (por CUPS)
+            cur.execute("""
+                SELECT
+                    COUNT(DISTINCT c.id) AS agendados,
+                    COUNT(DISTINCT CASE WHEN c.estudio IS NOT NULL THEN c.id END) AS confirmadas
+                FROM citas c
+                JOIN sis_asunto sa ON sa.id = c.asunto
+                WHERE CAST(c.fecha AS DATE) >= %s
+                  AND CAST(c.fecha AS DATE) <= %s
+                  AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
+                  AND sa.nombre LIKE '%%FISIATR%%'
+                  AND EXISTS (
+                      SELECT 1 FROM citas_procedimientos cp
+                      WHERE cp.id_cita = c.id
+                        AND (cp.id_procedimiento LIKE '89151[1-3]%%'
+                          OR cp.id_procedimiento LIKE '89152[1-4]%%'
+                          OR cp.id_procedimiento LIKE '89153[0-2]%%')
+                  )
+            """, [fecha_ini, fecha_fin])
+            _pot = cur.fetchone()
+            _potenciales_ag   = _pot[0] or 0
+            _potenciales_conf = _pot[1] or 0
+
             # Comparativo: capacidad Excel vs agenda sistema por servicio
             from collections import defaultdict
             _agenda       = defaultdict(int)
@@ -798,7 +821,15 @@ def capacidad_instalada_view(request):
             # merge activos
             for db_svc, ag in _agenda.items():
                 key = _mapear_servicio_excel(db_svc)
-                if key:
+                if key == 'Procedimientos de fisiatría':
+                    # Separar potenciales (identificados por CUPS) del resto
+                    pot  = min(_potenciales_ag, ag)
+                    rest = ag - pot
+                    _comp['Potenciales']['agendados']          += pot
+                    _comp['Potenciales']['confirmadas']        += _potenciales_conf
+                    _comp['Procedimientos de fisiatría']['agendados']   += rest
+                    _comp['Procedimientos de fisiatría']['confirmadas'] += max(_confirmadas[db_svc] - _potenciales_conf, 0)
+                elif key:
                     _comp[key]['agendados']   += ag
                     _comp[key]['confirmadas'] += _confirmadas[db_svc]
                 else:
