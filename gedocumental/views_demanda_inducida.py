@@ -645,54 +645,44 @@ def guardar_gestion_llamada(request):
 #   ESPACIOS  = espacios de tiempo (cada espacio = slot de duración fija)
 #   SERVICIOS = servicios continuos (Monitorizaciones)
 _CAPACIDAD_EXCEL = {
-    'Polisomnografías':                               (270,  'estudios'),
-    'Electroencefalograma':                          (1440,  'estudios'),
-    'Monitorizaciones':                              (4320,  'servicios'),
-    'TAC':                                           (1440,  'estudios'),
-    'RX':                                            (3456,  'estudios'),
-    'RESONANCIAS':                                   (1080,  'estudios'),
-    'PET-CT':                                        (280,   'estudios'),
-    'Ecografías y Doppler':                          (1680,  'espacios'),
-    'Procedimientos de fisiatría':                   (1400,  'espacios'),
-    'Aplicación de medicamentos':                    (1080,  'estudios'),
-    'Consultas,Bloqueos,Inyecciones,Infiltraciones': (5040,  'espacios'),
-    'Consultas,Bloqueos,Inyecciones':                (1680,  'espacios'),
+    'Ecografías y Doppler':        (1680, 'estudios'),
+    'Polisomnografías':             (270,  'estudios'),
+    'TAC':                         (1440, 'estudios'),
+    'RX':                          (3456, 'estudios'),
+    'Aplicación de medicamentos':  (1080, 'estudios'),
+    'Electroencefalograma':        (1440, 'estudios'),
+    'Consultas':                   (6720, 'estudios'),
+    'Bloqueos':                    (6720, 'estudios'),
+    'Inyecciones':                 (6720, 'estudios'),
+    'Infiltraciones':              (5040, 'estudios'),
+    'Monitorizaciones':            (4320, 'servicios'),
+    'Procedimientos de fisiatría': (1200, 'espacios'),
+    'Potenciales':                  (200, 'estudios'),
+    'RESONANCIAS':                 (1080, 'estudios'),
+    'PET-CT':                       (280, 'estudios'),
 }
 
 def _mapear_servicio_excel(nombre_db):
     n = nombre_db.upper()
-    if 'POLI' in n:
-        return 'Polisomnografías'
-    if 'ELECTRO' in n or 'EEG' in n:
-        return 'Electroencefalograma'
-    if 'MONITOR' in n or 'VIDEOTELEMETR' in n or 'VIDEO TELEMET' in n:
-        return 'Monitorizaciones'
-    if 'TAC' in n or 'TOMOGR' in n:
-        return 'TAC'
-    if 'RX' == n.strip() or 'RAYOS' in n:
-        return 'RX'
-    if 'RESONAN' in n:
-        return 'RESONANCIAS'
-    if 'PET' in n:
-        return 'PET-CT'
-    if 'ECOGRAF' in n or 'DOPPLER' in n:
-        return 'Ecografías y Doppler'
-    # Consultas (neurología + fisiatría) van al grupo de consultas, no a procedimientos
-    if 'CONSUL' in n:
-        if 'INFILTR' in n:
-            return 'Consultas,Bloqueos,Inyecciones,Infiltraciones'
-        return 'Consultas,Bloqueos,Inyecciones'
-    # Procedimientos de neurología (bloqueos, inyecciones, infiltraciones) → consultas/infiltraciones
-    if 'PROCEDIM' in n and 'NEUROLOG' in n:
-        return 'Consultas,Bloqueos,Inyecciones,Infiltraciones'
-    if 'FISIATR' in n or ('PROCEDIM' in n and 'FISIAT' in n):
-        return 'Procedimientos de fisiatría'
-    if 'MEDIC' in n or 'APLICAC' in n:
-        return 'Aplicación de medicamentos'
-    if 'INFILTR' in n:
-        return 'Consultas,Bloqueos,Inyecciones,Infiltraciones'
-    if 'BLOQUEO' in n or 'INYECC' in n:
-        return 'Consultas,Bloqueos,Inyecciones'
+    if 'POLI' in n:                                                      return 'Polisomnografías'
+    if 'ELECTRO' in n or 'EEG' in n:                                    return 'Electroencefalograma'
+    if 'MONITOR' in n or 'VIDEOTELEMETR' in n or 'VIDEO TELEMET' in n:  return 'Monitorizaciones'
+    if 'TAC' in n or 'TOMOGR' in n:                                      return 'TAC'
+    if 'RX' == n.strip() or 'RAYOS' in n:                               return 'RX'
+    if 'RESONAN' in n:                                                   return 'RESONANCIAS'
+    if 'PET' in n:                                                       return 'PET-CT'
+    if 'ECOGRAF' in n or 'DOPPLER' in n:                                 return 'Ecografías y Doppler'
+    if 'POTENCIAL' in n:                                                 return 'Potenciales'
+    # Consultas (neurología + fisiatría) → Consultas
+    if 'CONSUL' in n:                                                    return 'Consultas'
+    # Procedimientos de fisiatría (neuroconducciones, EMG, etc.)
+    if 'FISIATR' in n or ('PROCEDIM' in n and 'FISIAT' in n):           return 'Procedimientos de fisiatría'
+    if 'MEDIC' in n or 'APLICAC' in n:                                   return 'Aplicación de medicamentos'
+    if 'INFILTR' in n:                                                   return 'Infiltraciones'
+    if 'BLOQUEO' in n:                                                   return 'Bloqueos'
+    if 'INYECC' in n:                                                    return 'Inyecciones'
+    # PROCEDIMIENTOS NEUROLOGIA = bloqueos/inyecciones/infiltraciones mezclados sin distinción
+    if 'PROCEDIM' in n and 'NEUROLOG' in n:                              return 'Bloqueos'
     return None
 
 
