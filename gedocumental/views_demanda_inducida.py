@@ -779,29 +779,45 @@ def capacidad_instalada_view(request):
             """, [fecha_ini, fecha_fin])
             _canceladas_map = {row[0]: row[1] for row in cur.fetchall()}
 
-            # 2c. Potenciales evocados dentro de PROCEDIMIENTOS FISIATRIA (por CUPS)
-            cur.execute("""
-                SELECT
-                    COUNT(DISTINCT c.id) AS agendados,
-                    COUNT(DISTINCT CASE WHEN c.estudio IS NOT NULL THEN c.id END) AS confirmadas
-                FROM citas c
-                JOIN sis_asunto sa ON sa.id = c.asunto
-                WHERE CAST(c.fecha AS DATE) >= %s
-                  AND CAST(c.fecha AS DATE) <= %s
-                  AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
-                  AND sa.nombre LIKE '%%FISIATR%%'
-                  AND EXISTS (
-                      SELECT 1 FROM citas_procedimientos cp
-                      WHERE cp.id_cita = c.id
-                        AND (cp.id_procedimiento LIKE '89151[1-3]%%'
-                          OR cp.id_procedimiento LIKE '89153[0-2]%%'
-                          OR cp.id_procedimiento LIKE '952301%%'
-                          OR cp.id_procedimiento LIKE '95462[1-2]%%')
-                  )
-            """, [fecha_ini, fecha_fin])
-            _pot = cur.fetchone()
-            _potenciales_ag   = _pot[0] or 0
-            _potenciales_conf = _pot[1] or 0
+            def _cups_split(asunto_like, cups_patterns):
+                """Cuenta citas con al menos un CUPS que coincida con los patrones dados."""
+                like_clauses = ' OR '.join(
+                    f"cp.id_procedimiento LIKE '{p}'" for p in cups_patterns
+                )
+                cur.execute(f"""
+                    SELECT
+                        COUNT(DISTINCT c.id),
+                        COUNT(DISTINCT CASE WHEN c.estudio IS NOT NULL THEN c.id END)
+                    FROM citas c
+                    JOIN sis_asunto sa ON sa.id = c.asunto
+                    WHERE CAST(c.fecha AS DATE) >= %s
+                      AND CAST(c.fecha AS DATE) <= %s
+                      AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
+                      AND sa.nombre LIKE %s
+                      AND EXISTS (
+                          SELECT 1 FROM citas_procedimientos cp
+                          WHERE cp.id_cita = c.id AND ({like_clauses})
+                      )
+                """, [fecha_ini, fecha_fin, asunto_like])
+                row = cur.fetchone()
+                return (row[0] or 0, row[1] or 0)
+
+            # 2c. Potenciales (dentro de PROCEDIMIENTOS FISIATRIA)
+            _potenciales_ag, _potenciales_conf = _cups_split('%%FISIATR%%', [
+                '89151[1-3]%%', '89153[0-2]%%', '952301%%', '95462[1-2]%%',
+            ])
+            # 2d. Infiltraciones (dentro de PROCEDIMIENTOS FISIATRIA)
+            _infiltraciones_ag, _infiltraciones_conf = _cups_split('%%FISIATR%%', [
+                '86140[1-2]%%',
+            ])
+            # 2e. Monitorizaciones / videotelemetría (dentro de ELECTROENCEFALOGRAMAS)
+            _monitor_ag, _monitor_conf = _cups_split('%%ELECTRO%%', [
+                '891901%%',
+            ])
+            # 2f. Inyecciones (toxina botulínica, dentro de PROCEDIMIENTOS NEUROLOGIA)
+            _inyecciones_ag, _inyecciones_conf = _cups_split('%%NEUROLOG%%', [
+                '861411%%',
+            ])
 
             # Comparativo: capacidad Excel vs agenda sistema por servicio
             from collections import defaultdict
@@ -819,25 +835,46 @@ def capacidad_instalada_view(request):
                     'agendados': 0, 'confirmadas': 0, 'canceladas': 0}
                 for k, (cap, unidad) in _CAPACIDAD_EXCEL.items()
             }
-            # merge activos
+            # merge activos con splits por CUPS
             for db_svc, ag in _agenda.items():
                 key = _mapear_servicio_excel(db_svc)
+                conf = _confirmadas[db_svc]
+
                 if key == 'Procedimientos de fisiatría':
-                    # Separar potenciales (identificados por CUPS) del resto
-                    pot  = min(_potenciales_ag, ag)
-                    rest = ag - pot
+                    pot = min(_potenciales_ag, ag)
+                    inf = min(_infiltraciones_ag, ag - pot)
+                    rest = ag - pot - inf
                     _comp['Potenciales']['agendados']          += pot
                     _comp['Potenciales']['confirmadas']        += _potenciales_conf
+                    _comp['Infiltraciones']['agendados']       += inf
+                    _comp['Infiltraciones']['confirmadas']     += _infiltraciones_conf
                     _comp['Procedimientos de fisiatría']['agendados']   += rest
-                    _comp['Procedimientos de fisiatría']['confirmadas'] += max(_confirmadas[db_svc] - _potenciales_conf, 0)
+                    _comp['Procedimientos de fisiatría']['confirmadas'] += max(conf - _potenciales_conf - _infiltraciones_conf, 0)
+
+                elif key == 'Electroencefalograma':
+                    mon = min(_monitor_ag, ag)
+                    eeg = ag - mon
+                    _comp['Monitorizaciones']['agendados']       += mon
+                    _comp['Monitorizaciones']['confirmadas']     += _monitor_conf
+                    _comp['Electroencefalograma']['agendados']   += eeg
+                    _comp['Electroencefalograma']['confirmadas'] += max(conf - _monitor_conf, 0)
+
+                elif key == 'Bloqueos':
+                    iny = min(_inyecciones_ag, ag)
+                    blq = ag - iny
+                    _comp['Inyecciones']['agendados']   += iny
+                    _comp['Inyecciones']['confirmadas'] += _inyecciones_conf
+                    _comp['Bloqueos']['agendados']      += blq
+                    _comp['Bloqueos']['confirmadas']    += max(conf - _inyecciones_conf, 0)
+
                 elif key:
                     _comp[key]['agendados']   += ag
-                    _comp[key]['confirmadas'] += _confirmadas[db_svc]
+                    _comp[key]['confirmadas'] += conf
                 else:
                     _comp.setdefault(db_svc, {'servicio': db_svc, 'capacidad_excel': 0, 'unidad': 'estudios',
                                                'agendados': 0, 'confirmadas': 0, 'canceladas': 0})
                     _comp[db_svc]['agendados']   += ag
-                    _comp[db_svc]['confirmadas'] += _confirmadas[db_svc]
+                    _comp[db_svc]['confirmadas'] += conf
             # merge cancelados
             for db_svc, cant in _canceladas.items():
                 key = _mapear_servicio_excel(db_svc)
