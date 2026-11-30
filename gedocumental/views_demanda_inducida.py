@@ -794,8 +794,9 @@ def capacidad_instalada_view(request):
                       SELECT 1 FROM citas_procedimientos cp
                       WHERE cp.id_cita = c.id
                         AND (cp.id_procedimiento LIKE '89151[1-3]%%'
-                          OR cp.id_procedimiento LIKE '89152[1-4]%%'
-                          OR cp.id_procedimiento LIKE '89153[0-2]%%')
+                          OR cp.id_procedimiento LIKE '89153[0-2]%%'
+                          OR cp.id_procedimiento LIKE '952301%%'
+                          OR cp.id_procedimiento LIKE '95462[1-2]%%')
                   )
             """, [fecha_ini, fecha_fin])
             _pot = cur.fetchone()
