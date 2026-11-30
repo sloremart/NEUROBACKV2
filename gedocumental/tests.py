@@ -2766,3 +2766,36 @@ class OrdenCubreZeusTests(SimpleTestCase):
         self.assertFalse(_orden_cubre_zeus('ORDEN', self.DESC, '930860:4; 891509:8', self.ADM))
         self.assertFalse(_orden_cubre_zeus('ORDEN', self.DESC, '930860:4', self.ADM))
         self.assertFalse(_orden_cubre_zeus('AUTORIZACION', self.DESC, '930860:4; 891509:16', self.ADM))
+
+
+class DiagnosticoComoProcedimientoTests(SimpleTestCase):
+    """Historia clínica escaneada: la IA comparó el diagnóstico CIE-10 contra la consulta (caso 7711)."""
+    DATOS = {'cups': ['890374 - CONSULTA DE CONTROL O DE SEGUIMIENTO POR ESPECIALISTA EN NEUROLOGIA (cant. 1)']}
+
+    def test_diagnostico_cie10_se_descarta(self):
+        from gedocumental.services.ai_revision import _diagnostico_como_procedimiento
+        d = ("Procedimiento realizado no corresponde al de la admisión: documento 'H818 - OTROS TRASTORNOS DE LA "
+             "FUNCION VESTIBULAR', admisión '890374 - CONSULTA DE CONTROL O DE SEGUIMIENTO POR ESPECIALISTA EN "
+             "NEUROLOGIA'")
+        self.assertTrue(_diagnostico_como_procedimiento(d, self.DATOS))
+        self.assertTrue(_diagnostico_como_procedimiento(d.replace('H818', 'G43X'), self.DATOS))
+
+    def test_otro_estudio_real_no_se_descarta(self):
+        from gedocumental.services.ai_revision import _diagnostico_como_procedimiento
+        d = "Procedimiento realizado no corresponde al de la admisión: documento '930820 ELECTROMIOGRAFIA', admisión '890374'"
+        self.assertFalse(_diagnostico_como_procedimiento(d, self.DATOS))
+
+    def test_solo_consultas_y_solo_procedimiento(self):
+        from gedocumental.services.ai_revision import _diagnostico_como_procedimiento
+        d = "Procedimiento realizado no corresponde al de la admisión: documento 'M545 LUMBAGO', admisión '883210'"
+        self.assertFalse(_diagnostico_como_procedimiento(d, {'cups': ['883210 - RESONANCIA DE COLUMNA (cant. 1)']}))
+        d2 = ("Paciente no corresponde: documento 'PEDRO PRUEBA', admisión 'JUAN PRUEBA' | Procedimiento no "
+              "corresponde: documento 'H818 - VERTIGO'")
+        self.assertFalse(_diagnostico_como_procedimiento(d2, self.DATOS))
+
+    def test_reverificacion_descarta(self):
+        from gedocumental.services.reverificacion import evaluar_hallazgo, DESCARTADO
+        d = ("Procedimiento realizado no corresponde al de la admisión: documento 'H818 - OTROS TRASTORNOS DE LA "
+             "FUNCION VESTIBULAR', admisión '890374 - CONSULTA DE CONTROL'")
+        r = evaluar_hallazgo('RESULTADO', d, self.DATOS)
+        self.assertEqual(r and r[0], DESCARTADO)

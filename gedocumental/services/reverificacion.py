@@ -30,7 +30,7 @@ from datetime import timedelta
 
 from gedocumental.services.ai_revision import (
     MAX_PAGINAS_LEER, MIN_CARACTERES_TEXTO, TIPOS_SIN_REVISION_IA, _buscar_palabra, _codigos_cups,
-    _consulta_documentada, _detectar_firma_pdf, _es_comprobante, _imagen_documentada, _mismo_codigo_cups, _mismo_paciente,
+    _consulta_documentada, _diagnostico_como_procedimiento, _detectar_firma_pdf, _es_comprobante, _imagen_documentada, _mismo_codigo_cups, _mismo_paciente,
     _nombre_casi_igual, _separar_pegadas, _misma_palabra, TIPOS_SOLO_PACIENTE, TIPOS_NO_REVISADOS,
     _procedimiento_documentado, _solo_motivo_procedimiento, _solo_procedimiento_adicional, _solo_motivo_contraste, _admision_contrastada, _documento_pide_contraste, _solo_motivo_abdomen_pelvis, _cantidad_documento_en_zeus, _cantidades_esperadas, _cantidad_anotada, _cantidad_cero_leida, _bilateral_cubre,
     _orden_con_mas_cantidad, _orden_aplicacion_medicamento, _consulta_en_orden, _anotacion_texto_igual_zeus, _solo_motivo_cantidad, _hallazgo_horas_como_cantidad, _orden_cubre_zeus, _cantidades_iguales, _procedimiento_libre_particular, _es_particular, _es_anestesia, _autorizacion_soat, _sin_diferencias, _cups_y_cantidades_como_zeus,
@@ -544,6 +544,11 @@ def evaluar_hallazgo(tipo_documento: str, descripcion: str, datos_admision: dict
             and _consulta_en_orden(re.sub(r'\)\s*;\s*', ');\n', m.group(1)), datos_admision)):
         return DESCARTADO, ("La orden trae la consulta de la admisión (misma especialidad y tipo); el código se leyó "
                             "mal del escaneo.")
+
+    # Historia clínica escaneada: la IA comparó el diagnóstico CIE-10 (H818...) contra la consulta (caso 7711)
+    if (tipo or '').upper() == 'RESULTADO' and _diagnostico_como_procedimiento(d, datos_admision):
+        return DESCARTADO, ("La IA comparó el diagnóstico (CIE-10) de la historia clínica contra la consulta; el "
+                            "diagnóstico no es el procedimiento realizado.")
 
     if not _es_comprobante(tipo) and _solo_procedimiento_adicional(d):
         return DESCARTADO, ("El documento trae un procedimiento adicional a los de la admisión; "

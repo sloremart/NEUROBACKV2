@@ -949,6 +949,8 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
                  # Historia clínica de la MISMA especialidad de la consulta: los estudios que menciona
                  # (PSG, resonancias...) son antecedentes, no lo realizado
                  or _consulta_documentada(texto, datos_admision)
+                 # Comparó el diagnóstico CIE-10 contra la consulta (escaneo sin texto, caso 7711)
+                 or _diagnostico_como_procedimiento(resultado.get("descripcion"), datos_admision)
                  or (_imagen_documentada(texto, datos_admision)
                      and not _lateralidad_opuesta(resultado.get("estudio_documento"),
                                                   resultado.get("estudio_admision"))))):
@@ -2070,6 +2072,28 @@ def _solo_motivo_procedimiento(descripcion) -> bool:
     sobre_procedimiento = re.search(r'procedimiento|cups|estudio|servicio|no se especifica|no incluye|no aparece|'
                                     r'resonancia|tomograf|radiograf|ecograf|\brx\b|\btac\b|\brm\b', d)
     return bool(sobre_procedimiento and not _hay_otros_motivos(d))
+
+
+def _diagnostico_como_procedimiento(descripcion, datos_admision: dict) -> bool:
+    """
+    True si la IA comparó el DIAGNÓSTICO (código CIE-10: letra + 2-3 dígitos, ej. H818, M545, G43X) de una historia
+    clínica contra la consulta de la admisión: "Procedimiento realizado no corresponde al de la admisión: documento
+    'H818 - OTROS TRASTORNOS DE LA FUNCION VESTIBULAR', admisión '890374 ...'" (caso 7711, escaneado sin texto).
+    Un diagnóstico nunca es el procedimiento realizado. Solo para admisiones de consulta.
+    """
+    import re
+    if not _solo_motivo_procedimiento(descripcion):
+        return False
+    if not any('CONSULTA' in _plano_cups(c) for c in datos_admision.get('cups') or []):
+        return False
+    m = re.search(r"documento\s*(?:trae|tiene|reporta|es)?\s*:?\s*['\"‘“]?\s*([A-Za-z]\d{2}[0-9Xx]?)\b",
+                  str(descripcion or ''), re.IGNORECASE)
+    return bool(m and not re.fullmatch(r'\d+', m.group(1)))
+
+
+def _plano_cups(c) -> str:
+    import unicodedata
+    return unicodedata.normalize('NFKD', str(c or '')).encode('ascii', 'ignore').decode().upper()
 
 
 def _cups_y_cantidades_como_zeus(descripcion, datos_admision: dict) -> bool:
