@@ -1122,7 +1122,7 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
                         resultado.get("descripcion"))
             otro_motivo = tipo_ia != "OK" and not _solo_motivo_paciente(descripcion_ia)
             resultado.update(tipo=tipo_ia if otro_motivo else "OK",
-                             descripcion=descripcion_ia if otro_motivo else "Documento correcto",
+                             descripcion=_sin_motivo_paciente(descripcion_ia) if otro_motivo else "Documento correcto",
                              paciente_coincide="SI", nombre_documento=nombre, ajuste_relectura_nombre=True)
         elif otra_persona and nombre and _contiene_todo_el_nombre(nombre, datos_admision):
             # La relectura trae el nombre de Zeus con un apellido de MÁS (caso 35533: la IA tomó el nombre
@@ -1143,7 +1143,7 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
                         resultado.get("nombre_documento"), resultado.get("descripcion"))
             otro_motivo = tipo_ia != "OK" and not _solo_motivo_paciente(descripcion_ia)
             resultado.update(tipo=tipo_ia if otro_motivo else "OK",
-                             descripcion=descripcion_ia if otro_motivo else "Documento correcto",
+                             descripcion=_sin_motivo_paciente(descripcion_ia) if otro_motivo else "Documento correcto",
                              paciente_coincide="SI", ajuste_nombre_profesional=True)
         elif otra_persona and len(id_adm) >= 6 and id_adm in ids_impresos:
             # El número de documento de la admisión está IMPRESO en el documento: es el paciente. El nombre
@@ -1152,7 +1152,7 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
             logger.info("Documento %s de la admisión impreso: se descarta '%s'", id_adm, resultado.get("descripcion"))
             otro_motivo = tipo_ia != "OK" and not _solo_motivo_paciente(descripcion_ia)
             resultado.update(tipo=tipo_ia if otro_motivo else "OK",
-                             descripcion=descripcion_ia if otro_motivo else "Documento correcto",
+                             descripcion=_sin_motivo_paciente(descripcion_ia) if otro_motivo else "Documento correcto",
                              paciente_coincide="SI", identificacion_documento=id_adm, ajuste_relectura_nombre=True)
 
     # Mismo código CUPS en el documento y en la admisión: el procedimiento coincide, aunque la
@@ -1765,6 +1765,19 @@ def _nombre_en_texto(nombre, texto) -> bool:
     palabras = [t for t in _tokens_nombre(nombre) if t not in _NO_SON_NOMBRE]
     del_texto = _tokens_nombre(texto)
     return len(palabras) >= 2 and all(_buscar_palabra(p, del_texto) for p in palabras)
+
+
+def _sin_motivo_paciente(descripcion) -> str:
+    """
+    La descripción sin las frases sobre el paciente, cuando el sistema ya confirmó que es el mismo (caso 37421:
+    "Paciente no corresponde: documento 'X', admisión 'Y'. Procedimiento no coincide: documento '891901',
+    admisión '891901'." -> solo la frase del procedimiento, que luego se revisa por su cuenta).
+    """
+    import re
+    partes = [p.strip() for p in re.split(r"(?<=[.;|])\s+(?=[A-ZÁÉÍÓÚÑ])", str(descripcion or '')) if p.strip()]
+    quedan = [p for p in partes if not re.match(r"(?i)\s*(paciente no corresponde|nombre del (usuario|paciente)|"
+                                                r"n[uú]mero de documento incorrecto)", p)]
+    return " ".join(quedan) if quedan else str(descripcion or '')
 
 
 def _solo_motivo_paciente(descripcion) -> bool:

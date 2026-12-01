@@ -2956,3 +2956,20 @@ class MitadesTests(SimpleTestCase):
         alturas = [Image.open(io.BytesIO(base64.b64decode(p))).height for p in partes]
         self.assertEqual(alturas, [580, 580])
         self.assertEqual(_mitades('no-es-imagen'), [])
+
+
+class SinMotivoPacienteTests(SimpleTestCase):
+    """Caso 37421: paciente confirmado por la relectura; queda solo el motivo de procedimiento."""
+
+    def test_quita_la_frase_del_paciente(self):
+        from gedocumental.services.ai_revision import _sin_motivo_paciente, _solo_motivo_procedimiento
+        d = ("Paciente no corresponde: documento 'JUAN PEREZ GOMEZ', admisión 'JUAN DIAZ RUIZ'. "
+             "Procedimiento no coincide: documento '891901', admisión '891901'.")
+        quedan = _sin_motivo_paciente(d)
+        self.assertEqual(quedan, "Procedimiento no coincide: documento '891901', admisión '891901'.")
+        self.assertTrue(_solo_motivo_procedimiento(quedan))
+
+    def test_solo_paciente_queda_igual(self):
+        from gedocumental.services.ai_revision import _sin_motivo_paciente
+        d = "Paciente no corresponde: documento 'A B', admisión 'C D'."
+        self.assertEqual(_sin_motivo_paciente(d), d)
