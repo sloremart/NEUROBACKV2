@@ -2004,6 +2004,18 @@ class RecaudoTests(SimpleTestCase):
     def test_copago_correcto_beneficiario(self):
         self.assertIsNone(self._verificar({'requiere_pago': 'SI', 'categoria': 'B'}, copago=17300.0))
 
+    def test_subsidiado_copago_en_consulta(self):
+        # Caso 38630: Capital Salud subsidiado, "PAGUE ... LA SUMA DE $6.200" sin tipo; la IA supone cuota
+        # moderadora por ser consulta, pero en subsidiado solo existe el copago
+        doc = {'requiere_pago': 'SI', 'tipo_cobro': 'CUOTA_MODERADORA', 'valor': '6200'}
+        zeus = dict(empresa='EPSC34', regimen=2, contrato='CAPITAL SALUD SUBSIDIADO', consultas=[True],
+                    servicios=[('CONSULTA NEUROLOGIA', 53655.0)], valor_servicios=53655.0, copago=6200.0)
+        self.assertIsNone(self._verificar(doc, **zeus))
+        # El valor sí se sigue validando
+        self.assertIn('Valor recaudado distinto', self._verificar(dict(doc, valor='9000'), **zeus)[1])
+        # En contributivo el tipo sí cuenta
+        self.assertIn('Tipo de cobro incorrecto', self._verificar(doc, **dict(zeus, regimen=1))[1])
+
     def test_cuota_moderadora_sanitas_mal_leida(self):
         # Caso 37167: validador escaneado "Recaudo de pago: 5000.0" leído como 600; SIESA cobró 5.000
         doc = {'requiere_pago': 'SI', 'tipo_cobro': 'CUOTA_MODERADORA', 'valor': '600.0', 'porcentaje': '0.0',

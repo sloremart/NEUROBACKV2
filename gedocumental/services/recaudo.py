@@ -273,6 +273,12 @@ def verificar_recaudo(recaudo_doc: dict, estudio) -> tuple[str, str] | None:
     # cotizante lo llamen cuota moderadora (caso 35775). Se valida solo el valor.
     if cobrado_tipo != esperado_tipo and cobrado_tipo == _tipo_por_servicio(z):
         esperado_tipo = cobrado_tipo
+    # Régimen subsidiado: no existe la cuota moderadora, solo el copago. Si la autorización no dice el tipo
+    # ("PAGUE ... LA SUMA DE $6.200", Capital Salud) la IA lo supone por ser consulta; registrarlo como copago es
+    # lo correcto en la admisión subsidiada y se valida solo el valor (caso 38630)
+    if z["regimen"] == REGIMEN_SUBSIDIADO and cobrado_tipo == 'COPAGO' and esperado_tipo == 'CUOTA_MODERADORA':
+        esperado_tipo = 'COPAGO'
+        debia = nombre['COPAGO'] + (f" de {_pesos(esperado_valor)}" if esperado_valor else '') + cat_txt
     if cobrado_tipo != esperado_tipo:
         return 'RECAUDO', "; ".join([f"Tipo de cobro incorrecto: se recaudó {cobrado_txt}; debía ser {debia}"]
                                     + notas)
