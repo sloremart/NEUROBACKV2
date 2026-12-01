@@ -124,7 +124,7 @@ FROM programacion_medico_detalle pmd
 JOIN programacion_medico pm
     ON pm.id = pmd.IdProgramacionMedico AND pm.activo = 1
 JOIN programacion_medico_relacion pmr
-    ON pmr.id_programacion = pm.id
+    ON pmr.id_programacion = pm.id_programacion
 JOIN consultorios con
     ON con.id = pmr.id_consultorio
 WHERE pmd.Medico          = @cod_medi
@@ -249,6 +249,7 @@ WHERE ct.codigo = @cod_contrato
 2. **SEDE 02** (imágenes) = `id_sede = 3`
 3. `citas.cod_medi` = `programacion_medico_detalle.Medico` — deben coincidir siempre
 4. `IdProgramacionMedico` en detalle = `programacion_medico.id` (IDENTITY) — NO el id de la relación
+4b. `programacion_medico_relacion.id_programacion` = `programacion_medico.id_programacion` (NO `pm.id`: en las agendas creadas en Zeus difieren, ~1547 de 1742). `citas.id_programacion` = `programacion_medico.id`. Verificado 2026-11-30: con `pm.id` se pierden ~1.500 cupos/mes y los consultorios salen cruzados.
 5. `log_citas` se llena automático por Zeus — NO insertar manualmente
 6. CUPS con sufijo (ej: `891901-72`): buscar precio por código base en `sis_proc_precios`
 7. `citas_procedimientos_asuntos` → solo consultas médicas (guarda precio)

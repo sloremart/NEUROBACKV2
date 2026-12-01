@@ -2799,3 +2799,40 @@ class DiagnosticoComoProcedimientoTests(SimpleTestCase):
              "FUNCION VESTIBULAR', admisión '890374 - CONSULTA DE CONTROL'")
         r = evaluar_hallazgo('RESULTADO', d, self.DATOS)
         self.assertEqual(r and r[0], DESCARTADO)
+
+
+class CapacidadInstaladaTests(SimpleTestCase):
+    """Clasificación de citas en los servicios del Excel de capacidad instalada (2026-11-30)."""
+
+    def test_potenciales_por_consultorio_o_cups(self):
+        from gedocumental.views_demanda_inducida import _clasificar_cita
+        self.assertEqual(_clasificar_cita('PROCEDIMIENTOS FISIATRIA', 22, ['930820']), ('Potenciales', 1))
+        self.assertEqual(_clasificar_cita('PROCEDIMIENTOS FISIATRIA', 23, ['954626']), ('Potenciales', 1))
+
+    def test_fisiatria_neuroconducciones_e_infiltraciones(self):
+        from gedocumental.views_demanda_inducida import _clasificar_cita
+        self.assertEqual(_clasificar_cita('PROCEDIMIENTOS FISIATRIA', 23, ['930860', '891509-8']),
+                         ('Procedimientos de fisiatría', 1))
+        self.assertEqual(_clasificar_cita('PROCEDIMIENTOS FISIATRIA', 24, ['861401']), ('Infiltraciones', 1))
+
+    def test_pool_compartido(self):
+        from gedocumental.views_demanda_inducida import _clasificar_cita
+        self.assertEqual(_clasificar_cita('CONSULTA DE CONTROL  NEUROLOGIA', 9, []), ('Consultas', 1))
+        self.assertEqual(_clasificar_cita('PROCEDIMIENTOS NEUROLOGIA', 9, ['053105-10']), ('Bloqueos', 1))
+        self.assertEqual(_clasificar_cita('PROCEDIMIENTOS NEUROLOGIA', 14, ['861411']), ('Inyecciones', 1))
+        # La sedación "para consulta" no es consulta
+        self.assertEqual(_clasificar_cita('SOPORTE DE SEDACION PARA CONSULTA O APOYO', 30, [])[0], None)
+
+    def test_monitorizacion_en_horas(self):
+        from gedocumental.views_demanda_inducida import _clasificar_cita
+        self.assertEqual(_clasificar_cita('ELECTROENCEFALOGRAMAS -VIDEOTELEMETRIAS', 27, ['891901-12']),
+                         ('Monitorizaciones', 12))
+        self.assertEqual(_clasificar_cita('ELECTROENCEFALOGRAMAS -VIDEOTELEMETRIAS', 27, ['891402'])[0],
+                         'Electroencefalograma')
+
+    def test_capacidad_periodo_proporcional(self):
+        from datetime import date
+        from gedocumental.views_demanda_inducida import _capacidad_periodo
+        self.assertEqual(_capacidad_periodo(6720, date(2026, 11, 1), date(2026, 11, 30)), 6720)
+        self.assertEqual(_capacidad_periodo(6720, date(2026, 11, 1), date(2026, 11, 15)), 3360)
+        self.assertEqual(_capacidad_periodo(200, date(2026, 11, 1), date(2026, 12, 31)), 400)

@@ -639,51 +639,106 @@ def guardar_gestion_llamada(request):
     })
 
 
-# (capacidad_mensual, unidad_de_medida)
-# Unidades según hoja GENERAL del Excel de Capacidad Instalada:
-#   ESTUDIOS  = citas individuales (TAC, RX, EEG, Poli, Consultas, etc.)
-#   ESPACIOS  = espacios de tiempo (cada espacio = slot de duración fija)
-#   SERVICIOS = servicios continuos (Monitorizaciones)
+# Capacidad instalada (hoja GENERAL del Excel): servicio -> (sede, denominador diario, denominador mensual, unidad)
+#   diario  = lo que se debe agendar en un día; mensual = total del mes.
+#   ESTUDIOS = citas, ESPACIOS = espacios de tiempo, SERVICIOS = horas de monitorización (216/día = 9 equipos x 24 h)
+# Consultas, Bloqueos e Inyecciones comparten consultorios (neurología/fisiatría): su denominador (320/6720) es UNO
+# solo para los tres, no se puede repartir ni tomar por separado -> una sola fila con el desglose.
 _CAPACIDAD_EXCEL = {
-    'Ecografías y Doppler':        (1680, 'estudios'),
-    'Polisomnografías':             (270,  'estudios'),
-    'TAC':                         (1440, 'estudios'),
-    'RX':                          (3456, 'estudios'),
-    'Aplicación de medicamentos':  (1080, 'estudios'),
-    'Electroencefalograma':        (1440, 'estudios'),
-    'Consultas':                   (6720, 'estudios'),
-    'Bloqueos':                    (6720, 'estudios'),
-    'Inyecciones':                 (6720, 'estudios'),
-    'Infiltraciones':              (5040, 'estudios'),
-    'Monitorizaciones':            (4320, 'servicios'),
-    'Procedimientos de fisiatría': (1200, 'espacios'),
-    'Potenciales':                  (200, 'estudios'),
-    'RESONANCIAS':                 (1080, 'estudios'),
-    'PET-CT':                       (280, 'estudios'),
+    'Ecografías y Doppler':        ('01', 84,  1680, 'estudios'),
+    'Polisomnografías':            ('01', 9,   270,  'estudios'),
+    'TAC':                         ('02', 60,  1440, 'estudios'),
+    'RX':                          ('02', 144, 3456, 'estudios'),
+    'Aplicación de medicamentos':  ('01', 54,  1080, 'estudios'),
+    'Electroencefalograma':        ('01', 72,  1440, 'estudios'),
+    'Consultas, bloqueos e inyecciones': ('01', 320, 6720, 'estudios'),
+    'Infiltraciones':              ('01', 240, 5040, 'estudios'),
+    'Monitorizaciones':            ('01', 216, 4320, 'servicios'),
+    'Procedimientos de fisiatría': ('01', 60,  1200, 'espacios'),
+    'Potenciales':                 ('01', 25,  200,  'estudios'),
+    'RESONANCIAS':                 ('02', 45,  1080, 'estudios'),
+    'PET-CT':                      ('01', 14,  280,  'estudios'),
 }
+_POOL_COMPARTIDO = 'Consultas, bloqueos e inyecciones'
+_COMPONENTES_POOL = ('Consultas', 'Bloqueos', 'Inyecciones')
+
+# Potenciales tienen su propio consultorio fijo: PROCEDIMIENTO FISIATRIA 01 (id 22). Por si se agendan en otro,
+# también cuentan por CUPS: 891530 somatosensoriales, 952301-303 visuales, 954621/622/626 auditivos.
+# El resto de PROCEDIMIENTOS FISIATRIA (electromiografías, neuroconducciones...) = Procedimientos de fisiatría.
+_CONSULTORIO_POTENCIALES = 22
+_CUPS_POTENCIALES = {'891530', '952301', '952302', '952303', '954621', '954622', '954626'}
+_CUPS_INFILTRACION = {'861401', '861402'}
+_CUPS_INYECCION = {'861411'}       # toxina botulínica
+_CUPS_MONITORIZACION = {'891901'}  # sufijo = horas (891901-12 = 12 h)
+
 
 def _mapear_servicio_excel(nombre_db):
+    """Servicio del Excel según el asunto de la cita (sin mirar CUPS ni consultorio)."""
     n = nombre_db.upper()
+    if 'SEDACION' in n or 'PREANEST' in n or 'BIOPSIA' in n:             return None
     if 'POLI' in n:                                                      return 'Polisomnografías'
-    if 'ELECTRO' in n or 'EEG' in n:                                    return 'Electroencefalograma'
-    if 'MONITOR' in n or 'VIDEOTELEMETR' in n or 'VIDEO TELEMET' in n:  return 'Monitorizaciones'
+    if 'ELECTRO' in n or 'EEG' in n:                                     return 'Electroencefalograma'
+    if 'MONITOR' in n or 'VIDEOTELEMETR' in n or 'VIDEO TELEMET' in n:   return 'Monitorizaciones'
     if 'TAC' in n or 'TOMOGR' in n:                                      return 'TAC'
-    if 'RX' == n.strip() or 'RAYOS' in n:                               return 'RX'
+    if 'RX' == n.strip() or 'RAYOS' in n:                                return 'RX'
     if 'RESONAN' in n:                                                   return 'RESONANCIAS'
     if 'PET' in n:                                                       return 'PET-CT'
     if 'ECOGRAF' in n or 'DOPPLER' in n:                                 return 'Ecografías y Doppler'
     if 'POTENCIAL' in n:                                                 return 'Potenciales'
-    # Consultas (neurología + fisiatría) → Consultas
     if 'CONSUL' in n:                                                    return 'Consultas'
-    # Procedimientos de fisiatría (neuroconducciones, EMG, etc.)
-    if 'FISIATR' in n or ('PROCEDIM' in n and 'FISIAT' in n):           return 'Procedimientos de fisiatría'
+    if 'FISIATR' in n:                                                   return 'Procedimientos de fisiatría'
     if 'MEDIC' in n or 'APLICAC' in n:                                   return 'Aplicación de medicamentos'
     if 'INFILTR' in n:                                                   return 'Infiltraciones'
     if 'BLOQUEO' in n:                                                   return 'Bloqueos'
     if 'INYECC' in n:                                                    return 'Inyecciones'
-    # PROCEDIMIENTOS NEUROLOGIA = bloqueos/inyecciones/infiltraciones mezclados sin distinción
     if 'PROCEDIM' in n and 'NEUROLOG' in n:                              return 'Bloqueos'
     return None
+
+
+def _cups_base(cups):
+    return str(cups or '').strip().split('-')[0]
+
+
+def _horas_cups(cups):
+    partes = str(cups or '').strip().split('-')
+    return int(partes[1]) if len(partes) > 1 and partes[1].isdigit() else 1
+
+
+def _clasificar_cita(asunto, consultorio, cups):
+    """
+    Servicio del Excel de UNA cita y cuántas unidades consume (1, u horas en monitorización).
+    El asunto da el servicio; dentro de procedimientos se separa por consultorio y CUPS.
+    """
+    servicio = _mapear_servicio_excel(asunto)
+    bases = {_cups_base(c) for c in cups}
+    if servicio == 'Procedimientos de fisiatría':
+        if consultorio == _CONSULTORIO_POTENCIALES or bases & _CUPS_POTENCIALES:
+            return 'Potenciales', 1
+        if bases & _CUPS_INFILTRACION:
+            return 'Infiltraciones', 1
+        if bases & _CUPS_INYECCION:
+            return 'Inyecciones', 1
+    elif servicio == 'Bloqueos':
+        if bases & _CUPS_INYECCION:
+            return 'Inyecciones', 1
+    elif servicio == 'Electroencefalograma':
+        monitoreo = [c for c in cups if _cups_base(c) in _CUPS_MONITORIZACION]
+        if monitoreo:
+            return 'Monitorizaciones', max(_horas_cups(c) for c in monitoreo)
+    return servicio, 1
+
+
+def _capacidad_periodo(mensual, ini, fin):
+    """Denominador mensual proporcional a los días del periodo (mes completo = mensual)."""
+    import calendar as _cal
+    from datetime import timedelta
+    total, d = 0.0, ini
+    while d <= fin:
+        dias_mes = _cal.monthrange(d.year, d.month)[1]
+        hasta = min(fin, date(d.year, d.month, dias_mes))
+        total += mensual * ((hasta - d).days + 1) / dias_mes
+        d = hasta + timedelta(days=1)
+    return round(total)
 
 
 @require_GET
@@ -737,7 +792,7 @@ def capacidad_instalada_view(request):
                 JOIN programacion_medico pm
                     ON pm.id = pmd.IdProgramacionMedico AND pm.activo = 1
                 JOIN programacion_medico_relacion pmr
-                    ON pmr.id_programacion = pm.id
+                    ON pmr.id_programacion = pm.id_programacion
                 JOIN consultorios con
                     ON con.id = pmr.id_consultorio
                 WHERE CAST(pmd.Fecha AS DATE) >= %s
@@ -761,7 +816,7 @@ def capacidad_instalada_view(request):
                 FROM citas c
                 JOIN sis_asunto sa ON sa.id = c.asunto
                 JOIN programacion_medico pm
-                    ON pm.id_programacion = c.id_programacion AND pm.activo = 1
+                    ON pm.id = c.id_programacion AND pm.activo = 1
                 LEFT JOIN Medicos m ON m.codigo = c.cod_medi
                 WHERE CAST(c.fecha AS DATE) >= %s
                   AND CAST(c.fecha AS DATE) <= %s
@@ -772,185 +827,86 @@ def capacidad_instalada_view(request):
             cols2 = [c[0] for c in cur.description]
             servicios = [dict(zip(cols2, row)) for row in cur.fetchall()]
 
-            # 2b. Citas canceladas/incumplidas por servicio
+            # 2b. Cada cita del periodo con su consultorio (del cupo de agenda) y sus CUPS, para clasificarla
+            #     en el servicio del Excel de capacidad instalada.
             cur.execute("""
                 SELECT
-                    LTRIM(RTRIM(sa.nombre)) AS servicio,
-                    COUNT(*)               AS canceladas
+                    c.id,
+                    LTRIM(RTRIM(sa.nombre))                         AS asunto,
+                    ISNULL(c.estado, 'P')                           AS estado,
+                    CASE WHEN c.estudio IS NOT NULL AND c.estudio <> 0 THEN 1 ELSE 0 END AS confirmada,
+                    cc.consultorio
                 FROM citas c
                 JOIN sis_asunto sa ON sa.id = c.asunto
                 JOIN programacion_medico pm
-                    ON pm.id_programacion = c.id_programacion AND pm.activo = 1
+                    ON pm.id = c.id_programacion AND pm.activo = 1
+                LEFT JOIN (
+                    SELECT pmd.IdCita, MIN(pmr.id_consultorio) AS consultorio
+                    FROM programacion_medico_detalle pmd
+                    JOIN programacion_medico pm2 ON pm2.id = pmd.IdProgramacionMedico
+                    JOIN programacion_medico_relacion pmr ON pmr.id_programacion = pm2.id_programacion
+                    WHERE pmd.IdCita IS NOT NULL
+                      AND pmd.Fecha >= %s AND pmd.Fecha < DATEADD(DAY, 1, CAST(%s AS DATE))
+                    GROUP BY pmd.IdCita
+                ) cc ON cc.IdCita = c.id
                 WHERE CAST(c.fecha AS DATE) >= %s
                   AND CAST(c.fecha AS DATE) <= %s
-                  AND ISNULL(c.estado, 'P') IN ('C', 'X')
-                GROUP BY sa.nombre
+            """, [fecha_ini, fecha_fin, fecha_ini, fecha_fin])
+            citas_periodo = cur.fetchall()
+            cur.execute("""
+                SELECT cp.id_cita, LTRIM(RTRIM(cp.id_procedimiento))
+                FROM citas_procedimientos cp
+                JOIN citas c ON c.id = cp.id_cita
+                WHERE CAST(c.fecha AS DATE) >= %s
+                  AND CAST(c.fecha AS DATE) <= %s
             """, [fecha_ini, fecha_fin])
-            _canceladas_map = {row[0]: row[1] for row in cur.fetchall()}
-
-            def _cups_split(asunto_like, cups_patterns):
-                """Cuenta citas con al menos un CUPS que coincida con los patrones dados."""
-                like_clauses = ' OR '.join(
-                    f"cp.id_procedimiento LIKE '{p}'" for p in cups_patterns
-                )
-                cur.execute(f"""
-                    SELECT
-                        COUNT(DISTINCT c.id),
-                        COUNT(DISTINCT CASE WHEN c.estudio IS NOT NULL THEN c.id END)
-                    FROM citas c
-                    JOIN sis_asunto sa ON sa.id = c.asunto
-                    WHERE CAST(c.fecha AS DATE) >= %s
-                      AND CAST(c.fecha AS DATE) <= %s
-                      AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
-                      AND sa.nombre LIKE %s
-                      AND EXISTS (
-                          SELECT 1 FROM citas_procedimientos cp
-                          WHERE cp.id_cita = c.id AND ({like_clauses})
-                      )
-                """, [fecha_ini, fecha_fin, asunto_like])
-                row = cur.fetchone()
-                return (row[0] or 0, row[1] or 0)
-
-            def _cups_sum_horas(asunto_like, cups_patterns):
-                """Suma horas desde el sufijo del CUPS (ej. 891901-12 → 12h por cita)."""
-                like_clauses = ' OR '.join(
-                    f"cp.id_procedimiento LIKE '{p}'" for p in cups_patterns
-                )
-                cur.execute(f"""
-                    SELECT
-                        COUNT(DISTINCT sub.id),
-                        ISNULL(SUM(sub.horas), 0),
-                        COUNT(DISTINCT CASE WHEN sub.estudio IS NOT NULL THEN sub.id END),
-                        ISNULL(SUM(CASE WHEN sub.estudio IS NOT NULL THEN sub.horas ELSE 0 END), 0)
-                    FROM (
-                        SELECT c.id, c.estudio,
-                               MAX(CASE
-                                   WHEN CHARINDEX('-', cp.id_procedimiento) > 0
-                                   THEN TRY_CAST(SUBSTRING(cp.id_procedimiento,
-                                        CHARINDEX('-', cp.id_procedimiento)+1, 10) AS INT)
-                                   ELSE 1
-                               END) AS horas
-                        FROM citas c
-                        JOIN sis_asunto sa ON sa.id = c.asunto
-                        JOIN citas_procedimientos cp ON cp.id_cita = c.id
-                        WHERE CAST(c.fecha AS DATE) >= %s
-                          AND CAST(c.fecha AS DATE) <= %s
-                          AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
-                          AND sa.nombre LIKE %s
-                          AND ({like_clauses})
-                        GROUP BY c.id, c.estudio
-                    ) sub
-                """, [fecha_ini, fecha_fin, asunto_like])
-                row = cur.fetchone()
-                return (row[0] or 0, row[1] or 0, row[2] or 0, row[3] or 0)
-                # (count_citas, horas_ag, count_conf, horas_conf)
-
-            # 2c. Potenciales evocados (dentro de PROCEDIMIENTOS FISIATRIA)
-            # 891530: Somatosensoriales | 952301-303: Visuales | 954621/622/626: Auditivos (BAEP)
-            _potenciales_ag, _potenciales_conf = _cups_split('%%FISIATR%%', [
-                '891530%%', '952301%%', '952302%%', '952303%%',
-                '954621%%', '954622%%', '954626%%',
-            ])
-            # 2d. Infiltraciones (dentro de PROCEDIMIENTOS FISIATRIA)
-            _infiltraciones_ag, _infiltraciones_conf = _cups_split('%%FISIATR%%', [
-                '86140[1-2]%%',
-            ])
-            # 2e. Monitorizaciones — suma horas desde sufijo CUPS (891901-12 = 12h, etc.)
-            _monitor_citas, _monitor_horas, _monitor_citas_conf, _monitor_horas_conf = _cups_sum_horas('%%ELECTRO%%', [
-                '891901%%',
-            ])
-            # 2f. Inyecciones (toxina botulínica, dentro de PROCEDIMIENTOS NEUROLOGIA)
-            _inyecciones_ag, _inyecciones_conf = _cups_split('%%NEUROLOG%%', [
-                '861411%%',
-            ])
-
-            # Comparativo: capacidad Excel vs agenda sistema por servicio
             from collections import defaultdict
-            _agenda       = defaultdict(int)
-            _confirmadas  = defaultdict(int)
-            _canceladas   = defaultdict(int)
-            for s in servicios:
-                _agenda[s['servicio']]      += s['agendados']
-                _confirmadas[s['servicio']] += s['confirmadas']
-            for svc, cnt in _canceladas_map.items():
-                _canceladas[svc] += cnt
+            cups_cita = defaultdict(list)
+            for id_cita, cups in cur.fetchall():
+                cups_cita[id_cita].append(cups or '')
 
-            _comp = {
-                k: {'servicio': k, 'capacidad_excel': cap, 'unidad': unidad,
-                    'agendados': 0, 'confirmadas': 0, 'canceladas': 0}
-                for k, (cap, unidad) in _CAPACIDAD_EXCEL.items()
-            }
-            # merge activos con splits por CUPS
-            for db_svc, ag in _agenda.items():
-                key = _mapear_servicio_excel(db_svc)
-                conf = _confirmadas[db_svc]
-
-                if key == 'Procedimientos de fisiatría':
-                    pot = min(_potenciales_ag, ag)
-                    inf = min(_infiltraciones_ag, ag - pot)
-                    rest = ag - pot - inf
-                    _comp['Potenciales']['agendados']          += pot
-                    _comp['Potenciales']['confirmadas']        += _potenciales_conf
-                    _comp['Infiltraciones']['agendados']       += inf
-                    _comp['Infiltraciones']['confirmadas']     += _infiltraciones_conf
-                    _comp['Procedimientos de fisiatría']['agendados']   += rest
-                    _comp['Procedimientos de fisiatría']['confirmadas'] += max(conf - _potenciales_conf - _infiltraciones_conf, 0)
-
-                elif key == 'Electroencefalograma':
-                    # Monitorizaciones: en HORAS; EEG residual: citas que no son monitorizaciones
-                    _comp['Monitorizaciones']['agendados']       = _monitor_horas
-                    _comp['Monitorizaciones']['confirmadas']     = _monitor_horas_conf
-                    eeg = ag - min(_monitor_citas, ag)   # resta CITAS (no horas) de monitorizacion
-                    _comp['Electroencefalograma']['agendados']   += eeg
-                    _comp['Electroencefalograma']['confirmadas'] += max(conf - _monitor_citas_conf, 0)
-
-                elif key == 'Bloqueos':
-                    iny = min(_inyecciones_ag, ag)
-                    blq = ag - iny
-                    _comp['Inyecciones']['agendados']   += iny
-                    _comp['Inyecciones']['confirmadas'] += _inyecciones_conf
-                    _comp['Bloqueos']['agendados']      += blq
-                    _comp['Bloqueos']['confirmadas']    += max(conf - _inyecciones_conf, 0)
-
-                elif key:
-                    _comp[key]['agendados']   += ag
-                    _comp[key]['confirmadas'] += conf
+            # Comparativo: denominadores del Excel vs lo agendado en Zeus
+            _ini_d = date.fromisoformat(fecha_ini)
+            _fin_d = date.fromisoformat(fecha_fin)
+            _vacio = {'agendados': 0, 'confirmadas': 0, 'canceladas': 0}
+            conteo = defaultdict(lambda: dict(_vacio))
+            for id_cita, asunto, estado, confirmada, consultorio in citas_periodo:
+                svc, unidades = _clasificar_cita(asunto, consultorio, cups_cita.get(id_cita, []))
+                x = conteo[svc or asunto]
+                if str(estado).strip().upper() in ('C', 'X'):
+                    x['canceladas'] += 1
                 else:
-                    _comp.setdefault(db_svc, {'servicio': db_svc, 'capacidad_excel': 0, 'unidad': 'estudios',
-                                               'agendados': 0, 'confirmadas': 0, 'canceladas': 0})
-                    _comp[db_svc]['agendados']   += ag
-                    _comp[db_svc]['confirmadas'] += conf
-            # merge cancelados
-            for db_svc, cant in _canceladas.items():
-                key = _mapear_servicio_excel(db_svc)
-                dest = key if key else db_svc
-                if dest not in _comp:
-                    _comp[dest] = {'servicio': dest, 'capacidad_excel': 0, 'unidad': 'estudios',
-                                   'agendados': 0, 'confirmadas': 0, 'canceladas': 0}
-                _comp[dest]['canceladas'] += cant
+                    x['agendados'] += unidades
+                    x['confirmadas'] += unidades if confirmada else 0
 
-            # Pool compartido: Consultas + Bloqueos + Inyecciones comparten agenda
-            _POOL_COMPARTIDO = {'Consultas', 'Bloqueos', 'Inyecciones'}
-            _CAP_POOL        = 6720
-            _CAP_X_SVC       = _CAP_POOL // len(_POOL_COMPARTIDO)  # 2240 cada uno
+            def _fila(svc, sede, diario, mensual, unidad, datos):
+                cap = _capacidad_periodo(mensual, _ini_d, _fin_d) if mensual else 0
+                ag = datos['agendados']
+                return {
+                    'servicio': svc, 'sede': sede, 'unidad': unidad,
+                    'diario': diario, 'mensual': mensual, 'capacidad_excel': cap,
+                    'agendados': ag, 'confirmadas': datos['confirmadas'], 'canceladas': datos['canceladas'],
+                    'disponibles': max(cap - ag, 0) if cap else None,
+                    'pct_ocupacion': round(ag / cap * 100, 1) if cap else None,
+                    'componentes': [],
+                }
 
             comparativo = []
-            for item in _comp.values():
-                svc = item['servicio']
-                cap = item['capacidad_excel']
-                ag  = item['agendados']
-                if svc in _POOL_COMPARTIDO:
-                    item['capacidad_excel'] = _CAP_X_SVC
-                    item['disponibles']     = max(_CAP_X_SVC - ag, 0)
-                    item['pct_ocupacion']   = round(ag / _CAP_X_SVC * 100, 1) if _CAP_X_SVC else None
-                elif svc == 'Monitorizaciones':
-                    item['disponibles']   = None  # unidad horas: no comparable con estudios
-                    item['pct_ocupacion'] = round(ag / cap * 100, 1) if cap else None
+            for svc, (sede, diario, mensual, unidad) in _CAPACIDAD_EXCEL.items():
+                if svc == _POOL_COMPARTIDO:
+                    comps = [{'servicio': k, **conteo.get(k, _vacio)} for k in _COMPONENTES_POOL]
+                    suma = {k: sum(c[k] for c in comps) for k in _vacio}
+                    fila = _fila(svc, sede, diario, mensual, unidad, suma)
+                    fila['componentes'] = comps
                 else:
-                    item['disponibles']   = max(cap - ag, 0) if cap else None
-                    item['pct_ocupacion'] = round(ag / cap * 100, 1) if cap else None
-                comparativo.append(item)
-            comparativo.sort(key=lambda x: (x['capacidad_excel'] == 0, -(x['agendados'] or 0)))
+                    fila = _fila(svc, sede, diario, mensual, unidad, conteo.get(svc, _vacio))
+                comparativo.append(fila)
+            # Servicios agendados que no están en el Excel (sedación, valoración preanestésica, biopsias...)
+            conocidos = set(_CAPACIDAD_EXCEL) | set(_COMPONENTES_POOL)
+            for svc, datos in conteo.items():
+                if svc not in conocidos:
+                    comparativo.append(_fila(svc, '', 0, 0, 'estudios', datos))
+            comparativo.sort(key=lambda x: (x['capacidad_excel'] == 0, -(x['pct_ocupacion'] or 0)))
 
             # 3. Médicos — slots y citas por consultorio
             cur.execute("""
@@ -973,7 +929,7 @@ def capacidad_instalada_view(request):
                 JOIN programacion_medico pm
                     ON pm.id = pmd.IdProgramacionMedico AND pm.activo = 1
                 JOIN programacion_medico_relacion pmr
-                    ON pmr.id_programacion = pm.id
+                    ON pmr.id_programacion = pm.id_programacion
                 JOIN consultorios con
                     ON con.id = pmr.id_consultorio
                 LEFT JOIN citas c
@@ -999,7 +955,7 @@ def capacidad_instalada_view(request):
                 JOIN programacion_medico pm
                     ON pm.id = pmd.IdProgramacionMedico AND pm.activo = 1
                 JOIN programacion_medico_relacion pmr
-                    ON pmr.id_programacion = pm.id
+                    ON pmr.id_programacion = pm.id_programacion
                 JOIN consultorios con
                     ON con.id = pmr.id_consultorio
                 LEFT JOIN Medicos m
@@ -1024,7 +980,7 @@ def capacidad_instalada_view(request):
                 JOIN programacion_medico pm
                     ON pm.id = pmd.IdProgramacionMedico AND pm.activo = 1
                 JOIN programacion_medico_relacion pmr
-                    ON pmr.id_programacion = pm.id
+                    ON pmr.id_programacion = pm.id_programacion
                 JOIN consultorios con
                     ON con.id = pmr.id_consultorio
                 WHERE CAST(pmd.Fecha AS DATE) >= %s
