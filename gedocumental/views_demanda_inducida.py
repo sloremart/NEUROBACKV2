@@ -811,9 +811,12 @@ def capacidad_instalada_view(request):
                 row = cur.fetchone()
                 return (row[0] or 0, row[1] or 0)
 
-            # 2c. Potenciales (dentro de PROCEDIMIENTOS FISIATRIA)
+            # 2c. Potenciales evocados (dentro de PROCEDIMIENTOS FISIATRIA)
+            # 89151[0-3]: BAEP (891510) + auditivos latencia media/larga + somatosensitivos (891511-891513)
+            # 89153[0-2]: motores con estimulación magnética + visuales (891530-891532)
+            # NO incluye EMG (952301) ni neuroconducciones (95462x) — esos van en Procedimientos fisiatría
             _potenciales_ag, _potenciales_conf = _cups_split('%%FISIATR%%', [
-                '89151[1-3]%%', '89153[0-2]%%', '952301%%', '95462[1-2]%%',
+                '89151[0-3]%%', '89153[0-2]%%',
             ])
             # 2d. Infiltraciones (dentro de PROCEDIMIENTOS FISIATRIA)
             _infiltraciones_ag, _infiltraciones_conf = _cups_split('%%FISIATR%%', [
@@ -893,24 +896,22 @@ def capacidad_instalada_view(request):
                                    'agendados': 0, 'confirmadas': 0, 'canceladas': 0}
                 _comp[dest]['canceladas'] += cant
 
-            # Servicios que comparten el mismo pool de 6720 slots de consultorio
+            # Pool compartido: 6720 slots divididos igualmente entre los 3 servicios
             _POOL_COMPARTIDO = {'Consultas', 'Bloqueos', 'Inyecciones'}
-            _CAP_POOL = 6720
-            _total_ag_pool = sum(
-                _comp[s]['agendados'] for s in _POOL_COMPARTIDO if s in _comp
-            )
-            _disponibles_pool = max(_CAP_POOL - _total_ag_pool, 0)
+            _CAP_POOL        = 6720
+            _CAP_X_SVC       = _CAP_POOL // len(_POOL_COMPARTIDO)  # 2240 cada uno
 
             comparativo = []
             for item in _comp.values():
                 cap = item['capacidad_excel']
                 ag  = item['agendados']
                 if item['servicio'] in _POOL_COMPARTIDO:
-                    item['disponibles']  = _disponibles_pool
-                    item['pct_ocupacion'] = round(ag / _CAP_POOL * 100, 1)
+                    item['capacidad_excel'] = _CAP_X_SVC
+                    item['disponibles']     = max(_CAP_X_SVC - ag, 0)
+                    item['pct_ocupacion']   = round(ag / _CAP_X_SVC * 100, 1)
                 else:
-                    item['disponibles']  = max(cap - ag, 0) if cap else None
-                    item['pct_ocupacion'] = round(ag / cap * 100, 1) if cap else None
+                    item['disponibles']     = max(cap - ag, 0) if cap else None
+                    item['pct_ocupacion']   = round(ag / cap * 100, 1) if cap else None
                 comparativo.append(item)
             comparativo.sort(key=lambda x: (x['capacidad_excel'] == 0, -(x['agendados'] or 0)))
 
