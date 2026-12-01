@@ -846,9 +846,10 @@ def capacidad_instalada_view(request):
                 # (count_citas, horas_ag, count_conf, horas_conf)
 
             # 2c. Potenciales evocados (dentro de PROCEDIMIENTOS FISIATRIA)
-            # 891530: Somatosensoriales | 952301: Visuales | 954621/954622: Auditivos (BAEP)
+            # 891530: Somatosensoriales | 952301-303: Visuales | 954621/622/626: Auditivos (BAEP)
             _potenciales_ag, _potenciales_conf = _cups_split('%%FISIATR%%', [
-                '891530%%', '952301%%', '954621%%', '954622%%',
+                '891530%%', '952301%%', '952302%%', '952303%%',
+                '954621%%', '954622%%', '954626%%',
             ])
             # 2d. Infiltraciones (dentro de PROCEDIMIENTOS FISIATRIA)
             _infiltraciones_ag, _infiltraciones_conf = _cups_split('%%FISIATR%%', [
