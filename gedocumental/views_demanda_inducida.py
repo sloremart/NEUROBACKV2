@@ -693,19 +693,28 @@ def capacidad_instalada_view(request):
     Capacidad real desde ZeusSalud: slots programados vs agendados por consultorio y servicio.
     """
     import calendar as _cal
-    mes_param = request.GET.get("mes", "")
+    desde_param = request.GET.get("desde", "")
+    hasta_param = request.GET.get("hasta", "")
+    mes_param   = request.GET.get("mes", "")
     try:
-        if mes_param and len(mes_param) >= 7:
+        if desde_param and hasta_param and len(desde_param) == 10 and len(hasta_param) == 10:
+            fecha_ini = desde_param
+            fecha_fin = hasta_param
+            year, month = int(fecha_ini[:4]), int(fecha_ini[5:7])
+        elif mes_param and len(mes_param) >= 7:
             year, month = int(mes_param[:4]), int(mes_param[5:7])
+            fecha_ini = date(year, month, 1).isoformat()
+            fecha_fin = date(year, month, _cal.monthrange(year, month)[1]).isoformat()
         else:
             today = date.today()
             year, month = today.year, today.month
+            fecha_ini = date(year, month, 1).isoformat()
+            fecha_fin = date(year, month, _cal.monthrange(year, month)[1]).isoformat()
     except (ValueError, IndexError):
         today = date.today()
         year, month = today.year, today.month
-
-    fecha_ini = date(year, month, 1).isoformat()
-    fecha_fin = date(year, month, _cal.monthrange(year, month)[1]).isoformat()
+        fecha_ini = date(year, month, 1).isoformat()
+        fecha_fin = date(year, month, _cal.monthrange(year, month)[1]).isoformat()
 
     try:
         with connections['zeussalud'].cursor() as cur:
@@ -884,16 +893,24 @@ def capacidad_instalada_view(request):
                                    'agendados': 0, 'confirmadas': 0, 'canceladas': 0}
                 _comp[dest]['canceladas'] += cant
 
-            _SIN_DISPONIBLES = {'Consultas', 'Bloqueos', 'Inyecciones', 'Infiltraciones'}
+            # Servicios que comparten el mismo pool de 6720 slots de consultorio
+            _POOL_COMPARTIDO = {'Consultas', 'Bloqueos', 'Inyecciones'}
+            _CAP_POOL = 6720
+            _total_ag_pool = sum(
+                _comp[s]['agendados'] for s in _POOL_COMPARTIDO if s in _comp
+            )
+            _disponibles_pool = max(_CAP_POOL - _total_ag_pool, 0)
+
             comparativo = []
             for item in _comp.values():
                 cap = item['capacidad_excel']
                 ag  = item['agendados']
-                if item['servicio'] in _SIN_DISPONIBLES:
-                    item['disponibles'] = None
+                if item['servicio'] in _POOL_COMPARTIDO:
+                    item['disponibles']  = _disponibles_pool
+                    item['pct_ocupacion'] = round(ag / _CAP_POOL * 100, 1)
                 else:
-                    item['disponibles'] = max(cap - ag, 0) if cap else None
-                item['pct_ocupacion'] = round(ag / cap * 100, 1) if cap else None
+                    item['disponibles']  = max(cap - ag, 0) if cap else None
+                    item['pct_ocupacion'] = round(ag / cap * 100, 1) if cap else None
                 comparativo.append(item)
             comparativo.sort(key=lambda x: (x['capacidad_excel'] == 0, -(x['agendados'] or 0)))
 
