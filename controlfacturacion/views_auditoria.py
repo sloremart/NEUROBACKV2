@@ -195,9 +195,13 @@ def construir(periodo: str) -> dict:
 
     # Procedimientos de cada admisión (para la sedación escalonada)
     por_estudio = defaultdict(set)
+    por_paciente_dia = defaultdict(set)   # la sedación va en una admisión aparte de la resonancia
     for l in lineas:
         if h.cups_base(l['cod_servicio']) != '998702':
             por_estudio[l['estudio']].add(h.cups_base(l['cod_servicio']))
+            if h.categoria(l['cod_servicio'], l['descripcion']) != 'CONSULTAS':
+                por_paciente_dia[(l['documento'], str(l['fecha'])[:10])].add(
+                    (l['estudio'], h.cups_base(l['cod_servicio'])))
 
     # Cruce con Lumier
     estudios = list(LumierEstudio.objects.filter(periodo=periodo))
@@ -318,9 +322,12 @@ def construir(periodo: str) -> dict:
                 # Consulta de un médico pagado por horas: se paga en la línea de agenda del día
                 calculado, l['tarifa'], l['por_horas'] = Decimal(0), 'Incluida en las horas de agenda', True
             elif tarifa is not None:
+                n_proc = len(por_estudio.get(l['estudio'], ()))
+                if not n_proc:
+                    # Sedación sola en su admisión: cuentan los procedimientos del paciente ese día
+                    n_proc = len(por_paciente_dia.get((l['documento'], str(l['fecha'])[:10]), ()))
                 calculado, alertas_c = h.calcular_honorario(tarifa, l['cantidad'], l['valor_facturado'],
-                                                            len(por_estudio.get(l['estudio'], ())),
-                                                            l['descripcion'])
+                                                            n_proc, l['descripcion'])
                 alertas += alertas_c
                 l['tarifa'] = _texto_tarifa(tarifa)
             else:
