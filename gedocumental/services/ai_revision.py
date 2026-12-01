@@ -3030,14 +3030,36 @@ PROMPT_CONDICIONES_PAGO = (
 )
 
 
+def _mitades(imagen_b64: str, solape: float = 0.08) -> list[str]:
+    """La página en dos mitades (arriba y abajo) que se solapan, para que la IA lea el texto más grande."""
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(base64.b64decode(imagen_b64))) as img:
+            alto = img.height
+            cortes = [(0, int(alto * (0.5 + solape))), (int(alto * (0.5 - solape)), alto)]
+            salida = []
+            for y0, y1 in cortes:
+                buffer = io.BytesIO()
+                img.crop((0, y0, img.width, y1)).save(buffer, format='PNG')
+                salida.append(base64.b64encode(buffer.getvalue()).decode())
+        return salida
+    except Exception as exc:
+        logger.warning("No se pudo partir la imagen: %s", exc)
+        return []
+
+
 def _releer_condiciones_pago(imagenes: list[str]) -> tuple[dict, list]:
     """Consulta corta: transcripción literal de los campos de pago de la autorización (caso 38736). ({}, [tokens])."""
     from openai import OpenAI
     api_key = getattr(settings, 'OPENAI_API_KEY', '') or os.environ.get('OPENAI_API_KEY', '')
     modelo = getattr(settings, 'OPENAI_MODEL', '') or os.environ.get('OPENAI_MODEL', '') or MODELO_POR_DEFECTO
-    contenido = [{"type": "text", "text": "Documento escaneado: ver imágenes adjuntas."}]
+    # Cada página en dos mitades: a página completa la IA reduce la imagen y lee mal los números pequeños del
+    # bloque de pago ("Recaudo de pago: 20100.0" leído como "20.00" o "0.0", caso 38736)
+    partes = [m for img in imagenes for m in _mitades(img)] or imagenes
+    contenido = [{"type": "text", "text": "Documento escaneado: ver imágenes adjuntas (cada página partida en dos "
+                                          "mitades, arriba y abajo, que se solapan)."}]
     contenido += [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img}", "detail": "high"}}
-                  for img in imagenes]
+                  for img in partes]
     try:
         respuesta = OpenAI(api_key=api_key).chat.completions.create(
             model=modelo,

@@ -2928,3 +2928,19 @@ class CondicionesPagoTranscritasTests(SimpleTestCase):
                                                         'porcentaje': '0.0'})['requiere_pago'], 'NO')
         self.assertEqual(_condiciones_pago_transcritas({'condiciones': 'NO REQUIERE PAGO'})['requiere_pago'], 'NO')
         self.assertIsNone(_condiciones_pago_transcritas({}))
+
+
+class MitadesTests(SimpleTestCase):
+    """Caso 38736: la página se parte en dos mitades solapadas para la relectura de condiciones de pago."""
+
+    def test_dos_mitades_solapadas(self):
+        import base64
+        import io
+        from PIL import Image
+        from gedocumental.services.ai_revision import _mitades
+        buffer = io.BytesIO()
+        Image.new('RGB', (800, 1000), 'white').save(buffer, format='PNG')
+        partes = _mitades(base64.b64encode(buffer.getvalue()).decode())
+        alturas = [Image.open(io.BytesIO(base64.b64decode(p))).height for p in partes]
+        self.assertEqual(alturas, [580, 580])
+        self.assertEqual(_mitades('no-es-imagen'), [])
