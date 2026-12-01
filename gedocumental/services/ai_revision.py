@@ -154,7 +154,7 @@ Responde ÚNICAMENTE con un JSON válido sin texto adicional. Completa SIEMPRE l
 aunque la primera ya haya fallado:
 {
   "paciente_documento": "<nombre e identificación tal como aparecen en el documento, o 'no aparece'>",
-  "nombre_documento": "<solo el nombre completo del paciente TRANSCRITO LETRA POR LETRA tal como está escrito en el documento, sin corregir ortografía ni completarlo con el de la admisión; tómalo del campo IMPRESO del paciente (\"PACIENTE:\", \"Nombre del paciente\"), NUNCA de la firma manuscrita ni del ENCABEZADO (el nombre del médico, consultorio o IPS que va arriba con dirección, teléfono y NIT no es el paciente), o ''>",
+  "nombre_documento": "<solo el nombre completo del paciente TRANSCRITO LETRA POR LETRA tal como está escrito en el documento, sin corregir ortografía ni completarlo con el de la admisión; tómalo del campo IMPRESO del paciente (\"PACIENTE:\", \"Nombre del paciente\"), NUNCA de la firma manuscrita ni del ENCABEZADO (el nombre del médico, consultorio o IPS que va arriba con dirección, teléfono y NIT no es el paciente). En la AUTORIZACION el paciente va ARRIBA (\"TRABAJADOR:\", \"BENEF.\", \"Paciente:\", junto a su CC/TI); el nombre AL PIE junto a una fecha y hora (ej. 'LAURA PEREZ 20261106 Hora 09:33') es el funcionario de la EPS que emite la autorización, NO el paciente, o ''>",
   "identificacion_documento": "<solo el número de documento del paciente (el que va junto a IDENTIFICACIÓN, CC, TI, RC, CE, documento), sin tipo ni separadores, o ''. NUNCA el NIT del encabezado ni el número de fórmula, folio, factura, autorización, orden o código de barras>",
   "paciente_coincide": "SI | NO | NO_APARECE",
   "contraste_documento": "<texto LITERAL del documento que pide o indica contraste (ej. 'RNM DE PELVIS CONTRASTADA', 'con contraste', 'con gadolinio'), en el procedimiento o en las observaciones, o '' si no menciona contraste>",
@@ -491,7 +491,8 @@ def _releer_cantidades_tabla(client, modelo: str, imagenes: list[str], datos_adm
 PROMPT_RELEER_NOMBRE = (
     "Transcribe LETRA POR LETRA el nombre completo del PACIENTE tal como está escrito en el documento (campo "
     "\"Paciente\", \"Nombre del paciente\" o DATOS DEL PACIENTE), con TODOS sus nombres y apellidos, sin corregir "
-    "ni omitir ninguno. No tomes al médico, al acompañante, a quien imprime, el nombre del ENCABEZADO (médico, "
+    "ni omitir ninguno. En una autorización el paciente va ARRIBA (\"TRABAJADOR:\", \"BENEF.\"); el nombre al pie junto a "
+    "una fecha y hora es el funcionario que la emite. No tomes al médico, al acompañante, a quien imprime, el nombre del ENCABEZADO (médico, "
     "consultorio o IPS con dirección, teléfono y NIT) ni el nombre ESCRITO A MANO junto a la firma (es quien firma, "
     "a veces un familiar). Además transcribe TODOS los números de documento de identidad (CC, TI, RC, CE...) "
     "IMPRESOS en el documento, solo los dígitos. Si en ninguna página aparece el nombre del paciente, nombre = ''. "
@@ -1088,7 +1089,13 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
                     and str(resultado.get("descripcion") or '').startswith("Paciente no corresponde: documento"))
     if (imagenes and not _reintento and (resultado.get("paciente_coincide") == "NOMBRE_MAL_ESCRITO" or otra_persona)
             and not _nombre_en_texto(resultado.get("nombre_documento"), texto)):
-        nombre, ids_impresos, tokens = _releer_nombre(client, modelo, imagenes)
+        # AUTORIZACION: el paciente siempre va ARRIBA; abajo va el funcionario de la EPS que la emite con fecha y
+        # hora (caso 37421: 'WILSON GUTIERREZ CUBILLOS 20261106 Hora 09:33'). Se relee solo la parte de arriba
+        para_nombre = imagenes
+        if (tipo_documento or '').upper() == 'AUTORIZACION':
+            para_nombre = [r for r in (_parte_superior(img) for img in imagenes) if r] or imagenes
+        nombre, ids_impresos, tokens = _releer_nombre(client, modelo, para_nombre)
+        logger.info("%s: relectura del nombre '%s' %s", tipo_documento, nombre, ids_impresos)
         id_adm = re.sub(r'\D', '', datos_admision.get('identificacion') or '')
         resultado["tokens"] = [a + b for a, b in zip(resultado["tokens"], tokens)]
         resultado["llamadas"] = resultado.get("llamadas", 1) + 1
