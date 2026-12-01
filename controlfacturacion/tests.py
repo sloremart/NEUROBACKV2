@@ -292,6 +292,46 @@ class ImagenFueraDeEspecialidadTests(SimpleTestCase):
         self.assertFalse(h.imagen_fuera_de_especialidad('873210', 'RADIOGRAFIA DE MANO', ''))
 
 
+class SedacionFueraDeEspecialidadTests(SimpleTestCase):
+    def test_sedacion_a_radiologo_se_descarta(self):
+        self.assertTrue(h.sedacion_fuera_de_especialidad('998702', 'SOPORTE DE SEDACION',
+                                                         'RADIOLOGIA E IMÁGENES DIAGNOSTICAS'))
+
+    def test_sedacion_del_anestesiologo_y_sin_especialidad(self):
+        self.assertFalse(h.sedacion_fuera_de_especialidad('998702', 'SOPORTE DE SEDACION', 'ANESTESIOLOGIA'))
+        self.assertFalse(h.sedacion_fuera_de_especialidad('998702', 'SOPORTE DE SEDACION', ''))
+
+    def test_otro_cups_no_aplica(self):
+        self.assertFalse(h.sedacion_fuera_de_especialidad('883101', 'RESONANCIA DE CEREBRO',
+                                                          'RADIOLOGIA E IMÁGENES DIAGNOSTICAS'))
+
+
+class EstadoResultadoTests(SimpleTestCase):
+    MEDICOS = {7: {'nombre': 'MEDICO SIETE'}, 8: {'nombre': 'MEDICO OCHO'}}
+
+    def _linea(self, **kw):
+        l = {'sis_deta_id': 1, 'tipo': 'SERVICIO', 'cod_medico': 7, 'cod_servicio': '883101',
+             'descripcion': 'RESONANCIA'}
+        l.update(kw)
+        return l
+
+    def _estado(self, l, mr, resoluciones=None):
+        from controlfacturacion.views_auditoria import _estado_resultado
+        return _estado_resultado(l, mr, self.MEDICOS, resoluciones or {})['estado']
+
+    def test_estados(self):
+        leido = lambda cods, sin_leer=0: {'cods': set(cods), 'nombres': [], 'archivos': 1, 'sin_leer': sin_leer}
+        self.assertEqual(self._estado(self._linea(), None), 'PENDIENTE')
+        self.assertEqual(self._estado(self._linea(), leido([], 1)), 'SIN_LEER')
+        self.assertEqual(self._estado(self._linea(), leido([7])), 'OK')
+        self.assertEqual(self._estado(self._linea(), leido([8])), 'OTRO')
+        self.assertEqual(self._estado(self._linea(), leido([])), 'SIN_MEDICO')
+
+    def test_no_aplica(self):
+        self.assertEqual(self._estado(self._linea(cod_servicio='998702', descripcion='SEDACION'), None), 'NO_APLICA')
+        self.assertEqual(self._estado(self._linea(tipo='AGENDA'), None), 'NO_APLICA')
+
+
 class MedicoResultadoTests(SimpleTestCase):
     MEDICOS = [
         {'codigo': 1, 'nombre': 'ANDRES FELIPE PRUEBA URIBE', 'especialidad': 'NEUROLOGIA'},

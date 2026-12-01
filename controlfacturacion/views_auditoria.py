@@ -182,6 +182,33 @@ def _clave_md(sid):
     return f"MD:{sid}"
 
 
+def _estado_resultado(l: dict, mr: dict | None, medicos: dict, resoluciones: dict) -> dict:
+    """
+    ¿El médico al que se le paga la línea firma el RESULTADO cargado en GE de esa admisión?
+    OK | OTRO (lo firma otro médico) | PENDIENTE (aún no hay resultado cargado) | SIN_LEER (cargado, falta leerlo)
+    | SIN_MEDICO (leído, no se identificó el médico) | NO_APLICA (agenda, sedación, sin médico)
+    """
+    if (l['tipo'] != 'SERVICIO' or l['cod_medico'] == SIN_MEDICO
+            or not h.valida_medico_resultado(l['cod_servicio'], l['descripcion'])):
+        return {'estado': 'NO_APLICA'}
+    if not mr:
+        return {'estado': 'PENDIENTE'}
+    firma = ', '.join(sorted(medicos.get(c, {}).get('nombre', str(c)) for c in mr['cods']))
+    if mr['cods'] and l['cod_medico'] in mr['cods']:
+        return {'estado': 'OK', 'firma': firma}
+    if mr['cods']:
+        clave = f"MR:{l['sis_deta_id']}"
+        res = resoluciones.get(clave)
+        return {'estado': 'OTRO', 'firma': firma, 'clave': clave, 'decision': res.decision if res else '',
+                'cod_medico_resultado': next(iter(mr['cods'])) if len(mr['cods']) == 1 else None}
+    if mr['sin_leer'] >= mr['archivos']:
+        return {'estado': 'SIN_LEER'}
+    clave = f"RS:{l['sis_deta_id']}"
+    res = resoluciones.get(clave)
+    return {'estado': 'SIN_MEDICO', 'leido': ' | '.join(mr['nombres']), 'clave': clave,
+            'decision': res.decision if res else ''}
+
+
 def construir(periodo: str) -> dict:
     """Líneas del mes con honorario calculado, decisiones del auditor y hallazgos de Lumier."""
     # CUPS que no se le cuentan a un médico en particular (ej. 890426 / 890202 al Dr. Carrasquilla)
@@ -214,6 +241,10 @@ def construir(periodo: str) -> dict:
               if l['sis_deta_id'] in pareja or l['sis_deta_id'] in otro_cups
               or not h.imagen_fuera_de_especialidad(l['cod_servicio'], l['descripcion'],
                                                     medicos.get(l['cod_medico_zeus'], {}).get('especialidad'))]
+    # Sedación a nombre de un médico que no es anestesiólogo: error humano en SIESA, se descarta
+    lineas = [l for l in lineas
+              if not h.sedacion_fuera_de_especialidad(l['cod_servicio'], l['descripcion'],
+                                                      medicos.get(l['cod_medico_zeus'], {}).get('especialidad'))]
     resoluciones = {r.clave: r for r in ResolucionLumier.objects.filter(periodo=periodo)}
 
     tarifas = defaultdict(list)
@@ -291,14 +322,12 @@ def construir(periodo: str) -> dict:
                 if res and res.decision == 'RESULTADO' and unico:
                     l['medico_agenda'] = medicos.get(l['cod_medico'], {}).get('nombre', 'Sin médico')
                     l['cod_medico'] = unico
-                elif not res:
-                    alertas.append(f"El resultado lo firma {nombres_res}")
             elif not mr['cods'] and mr['sin_leer'] < mr['archivos']:
                 clave = f"RS:{sid}"
                 hallazgos_resultado.append(dict(base_res, clave=clave, tipo='RESULTADO_SIN_MEDICO',
                                                 medico_resultado='', cod_medico_resultado=None))
-                if clave not in resoluciones:
-                    alertas.append('No se identificó el médico en el resultado')
+
+        l['resultado'] = _estado_resultado(l, mr, medicos, resoluciones)
 
         l['por_horas'] = False
         if l['tipo'] == 'AGENDA':
@@ -408,6 +437,7 @@ def _linea_json(l: dict) -> dict:
         'lumier': l['lumier'], 'tipo': l['tipo'], 'por_horas': l['por_horas'], 'bloques': l.get('bloques'),
         'valor_glosa': _num(l['valor_glosa']), 'valor_glosado': _num(l['valor_glosado']),
         'medico_agenda': l.get('medico_agenda', ''), 'categoria': l.get('categoria', 'PROCEDIMIENTOS'),
+        'resultado': l.get('resultado') or {'estado': 'NO_APLICA'},
     }
 
 
@@ -484,6 +514,7 @@ def detalle_medico(request, cod_medico: int):
         'cerrada': bool(c), 'cerrada_por': c.usuario if c else '',
         'lineas': [_linea_json(l) for l in lineas],
         'por_horas': cod_medico in datos['valor_hora'],
+        'leyendo_resultados': _leyendo() == periodo,
         'valor_hora': _num(datos['valor_hora'].get(cod_medico)),
         'tiene_formato_fisiatria': any(h.cups_base(l['cod_servicio']) in sum((list(c) for _, c in COLUMNAS_FISIATRIA), [])
                                        for l in lineas),
@@ -1254,7 +1285,13 @@ def leer_resultados_medico(request):
     periodo = _periodo(request)
     if _leyendo():
         return JsonResponse({'ok': True, 'leyendo': True, 'mensaje': 'Ya hay una lectura en curso'})
-    estudios = {l['estudio'] for l in _lineas_zeus(periodo)}
+    cod_medico = request.data.get('cod_medico')
+    if cod_medico not in (None, ''):
+        # Solo las admisiones del médico que se está auditando
+        estudios = {l['estudio'] for l in construir(periodo)['lineas']
+                    if l['tipo'] == 'SERVICIO' and l['cod_medico'] == int(cod_medico)}
+    else:
+        estudios = {l['estudio'] for l in _lineas_zeus(periodo)}
     with open(_BLOQUEO_LECTURA, 'w', encoding='utf-8') as f:
         f.write(periodo)
     threading.Thread(target=_leer_en_segundo_plano, args=(periodo, estudios), daemon=True).start()

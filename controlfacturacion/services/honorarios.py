@@ -132,6 +132,17 @@ def imagen_fuera_de_especialidad(cod_servicio, descripcion, especialidad) -> boo
     return categoria(cod_servicio, descripcion) in CATEGORIAS_IMAGEN
 
 
+def sedacion_fuera_de_especialidad(cod_servicio, descripcion, especialidad) -> bool:
+    """
+    Sedación (998702) registrada a un médico que no es anestesiólogo (ej. al radiólogo de la resonancia): error de la
+    admisión en SIESA, no se le cuenta a ese médico (regla 2026-12-01). Sin especialidad: no se juzga.
+    """
+    esp = plano(especialidad)
+    if not esp or 'ANESTESI' in esp:
+        return False
+    return cups_base(cod_servicio) == '998702' or bool(re.search(r'SEDACION', plano(descripcion)))
+
+
 # Líneas cuyo médico no firma el RESULTADO de la admisión (la sedación la hace el anestesiólogo y el resultado lo
 # firma quien hizo el estudio): no se validan contra el médico del resultado
 CUPS_SIN_VALIDAR_RESULTADO = ('998702',)
