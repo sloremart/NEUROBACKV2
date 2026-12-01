@@ -506,7 +506,9 @@ PROMPT_RELEER_NOMBRE = (
 PROMPT_RELEER_CANTIDAD = (
     "En esta autorización de servicios, busca la anotación de cantidad que está FUERA de la tabla de servicios "
     "(ej. \"CANTIDAD 8\" al pie, escrita a mano, con sello o en observaciones). No tomes la columna \"Cantidad\" "
-    "de la tabla. El documento puede traer VARIAS autorizaciones (una por página o una debajo de otra): para CADA "
+    "de la tabla: el bloque \"Servicios Autorizados ... Cantidad\" con el número a la derecha del servicio ES la "
+    "tabla aunque no tenga bordes; la anotación es la línea suelta \"CANTIDAD N\" más abajo (ej. debajo de "
+    "\"VALIDO HASTA\" o de \"NO REQUIERE PAGO\"). El documento puede traer VARIAS autorizaciones (una por página o una debajo de otra): para CADA "
     "una da el código CUPS de su servicio autorizado y el número de SU anotación (si dice \"CANTIDAD\" y debajo "
     "\"CANTIDAD 8\", es 8). Las HORAS también son la cantidad: \"MONITORIZACIÓN ELECTROENCEFALOGRAMA 12 HORAS\", "
     "\"8 HORAS\" u \"8H\" → 12 u 8. Responde en JSON: "
@@ -713,6 +715,18 @@ def _releer_bilateral(client, modelo: str, imagenes: list[str]) -> tuple[set, li
     except Exception as exc:
         logger.warning("No se pudo releer la lateralidad: %s", exc)
         return set(), [0, 0]
+
+
+def _releer_anotacion(anotada, datos_admision: dict) -> bool:
+    """
+    Se relee la anotación "CANTIDAD N" de la autorización escaneada con hallazgo de cantidad si la IA no leyó
+    ninguna, si la admisión tiene varios CUPS con cantidades distintas (caso 36927), o si la que leyó no es la de
+    Zeus: en el formato de Capital Salud la columna "Cantidad 1" no tiene bordes y la IA la toma como anotación,
+    sin ver "CANTIDAD 10" al pie (caso 38907).
+    """
+    if not re.findall(r'\d+', str(anotada or '')) or len(set(_cantidades_zeus(datos_admision))) > 1:
+        return True
+    return not _anotada_igual_zeus(anotada, datos_admision)
 
 
 def _anotada_igual_zeus(anotada, datos_admision: dict, descripcion: str = '') -> bool:
@@ -1270,10 +1284,7 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
     if ((tipo_documento or '').upper() == 'AUTORIZACION' and imagenes and not _reintento
             and resultado["tipo"] != "OK" and resultado.get("paciente_coincide") != "NO"
             and (resultado.get("ajuste_cantidad_cups") or _solo_motivo_cantidad(resultado.get("descripcion")))
-            # Con una anotación leída solo se relee si la admisión tiene varios CUPS con cantidades distintas
-            # (varias autorizaciones en el PDF: la IA pudo leer la anotación de una sola, caso 36927)
-            and (not re.findall(r'\d+', str(resultado.get("cantidad_anotada") or ''))
-                 or len(set(_cantidades_zeus(datos_admision))) > 1)):
+            and _releer_anotacion(resultado.get("cantidad_anotada"), datos_admision)):
         anotada, tokens = _releer_cantidad(client, modelo, imagenes)
         resultado["tokens"] = [a + b for a, b in zip(resultado.get("tokens") or [0, 0], tokens)]
         if (_anotada_igual_zeus(anotada, datos_admision, resultado.get("descripcion"))

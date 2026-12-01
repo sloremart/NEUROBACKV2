@@ -2836,3 +2836,23 @@ class CapacidadInstaladaTests(SimpleTestCase):
         self.assertEqual(_capacidad_periodo(6720, date(2026, 11, 1), date(2026, 11, 30)), 6720)
         self.assertEqual(_capacidad_periodo(6720, date(2026, 11, 1), date(2026, 11, 15)), 3360)
         self.assertEqual(_capacidad_periodo(200, date(2026, 11, 1), date(2026, 12, 31)), 400)
+
+
+class ReleerAnotacionCapitalSaludTests(SimpleTestCase):
+    """Caso 38907: la IA toma 'Cantidad 1' (columna sin bordes) como anotación y no ve 'CANTIDAD 10' al pie."""
+    DATOS = {'cups': ['053105-10 - BLOQUEO DE UNION MIONEURAL 10 PUNTOS (cant. 10)']}
+
+    def test_anotacion_distinta_a_zeus_se_relee(self):
+        from gedocumental.services.ai_revision import _releer_anotacion
+        self.assertTrue(_releer_anotacion('1', self.DATOS))
+
+    def test_sin_anotacion_se_relee(self):
+        from gedocumental.services.ai_revision import _releer_anotacion
+        self.assertTrue(_releer_anotacion('', self.DATOS))
+
+    def test_anotacion_igual_a_zeus_no_se_relee(self):
+        from gedocumental.services.ai_revision import _releer_anotacion, _anotada_igual_zeus
+        self.assertFalse(_releer_anotacion('10', self.DATOS))
+        # Lo que devuelve la relectura ('053105:10') descarta el hallazgo
+        self.assertTrue(_anotada_igual_zeus('053105:10', self.DATOS,
+                                            'Cantidad autorizada en el documento es 1, pero la admisión requiere 10.'))
