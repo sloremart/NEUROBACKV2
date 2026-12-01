@@ -884,11 +884,15 @@ def capacidad_instalada_view(request):
                                    'agendados': 0, 'confirmadas': 0, 'canceladas': 0}
                 _comp[dest]['canceladas'] += cant
 
+            _SIN_DISPONIBLES = {'Consultas', 'Bloqueos', 'Inyecciones', 'Infiltraciones'}
             comparativo = []
             for item in _comp.values():
                 cap = item['capacidad_excel']
                 ag  = item['agendados']
-                item['disponibles'] = max(cap - ag, 0) if cap else None
+                if item['servicio'] in _SIN_DISPONIBLES:
+                    item['disponibles'] = None
+                else:
+                    item['disponibles'] = max(cap - ag, 0) if cap else None
                 item['pct_ocupacion'] = round(ag / cap * 100, 1) if cap else None
                 comparativo.append(item)
             comparativo.sort(key=lambda x: (x['capacidad_excel'] == 0, -(x['agendados'] or 0)))
