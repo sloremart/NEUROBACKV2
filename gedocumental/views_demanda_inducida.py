@@ -856,7 +856,7 @@ def capacidad_instalada_view(request):
                 '86140[1-2]%%',
             ])
             # 2e. Monitorizaciones — suma horas desde sufijo CUPS (891901-12 = 12h, etc.)
-            _, _monitor_horas, _, _monitor_horas_conf = _cups_sum_horas('%%ELECTRO%%', [
+            _monitor_citas, _monitor_horas, _monitor_citas_conf, _monitor_horas_conf = _cups_sum_horas('%%ELECTRO%%', [
                 '891901%%',
             ])
             # 2f. Inyecciones (toxina botulínica, dentro de PROCEDIMIENTOS NEUROLOGIA)
@@ -897,13 +897,12 @@ def capacidad_instalada_view(request):
                     _comp['Procedimientos de fisiatría']['confirmadas'] += max(conf - _potenciales_conf - _infiltraciones_conf, 0)
 
                 elif key == 'Electroencefalograma':
-                    # Monitorizaciones: se acumulan en horas (calculado aparte con _cups_sum_horas)
-                    # EEG residual = todos los del asunto ELECTRO que no son monitorizaciones
+                    # Monitorizaciones: en HORAS; EEG residual: citas que no son monitorizaciones
                     _comp['Monitorizaciones']['agendados']       = _monitor_horas
                     _comp['Monitorizaciones']['confirmadas']     = _monitor_horas_conf
-                    eeg = ag - min(_monitor_horas, ag)   # estudios EEG (sin monitorizaciones)
+                    eeg = ag - min(_monitor_citas, ag)   # resta CITAS (no horas) de monitorizacion
                     _comp['Electroencefalograma']['agendados']   += eeg
-                    _comp['Electroencefalograma']['confirmadas'] += max(conf - _monitor_horas_conf, 0)
+                    _comp['Electroencefalograma']['confirmadas'] += max(conf - _monitor_citas_conf, 0)
 
                 elif key == 'Bloqueos':
                     iny = min(_inyecciones_ag, ag)
@@ -930,22 +929,63 @@ def capacidad_instalada_view(request):
                                    'agendados': 0, 'confirmadas': 0, 'canceladas': 0}
                 _comp[dest]['canceladas'] += cant
 
-            # Pool compartido: 6720 slots divididos igualmente entre los 3 servicios
+            # Pool compartido: Consultas + Bloqueos + Inyecciones comparten agenda
             _POOL_COMPARTIDO = {'Consultas', 'Bloqueos', 'Inyecciones'}
             _CAP_POOL        = 6720
             _CAP_X_SVC       = _CAP_POOL // len(_POOL_COMPARTIDO)  # 2240 cada uno
 
+            # Disponibles reales desde schedule (programacion_medico_detalle)
+            # Solo servicios cuya agenda está completamente registrada en el sistema
+            # TAC / RX / Resonancias se omiten: solo aparece SEDE 02 (incompleto)
+            def _map_consultorio_svc(nombre):
+                n = nombre.upper()
+                if 'POLI' in n or 'SUENO' in n:          return 'Polisomnografías'
+                if 'ELECTRO' in n or 'VIDEOTEL' in n:    return 'Electroencefalograma'
+                if 'PET' in n:                            return 'PET-CT'
+                if 'ECOGRAF' in n or 'ULTRA' in n:        return 'Ecografías y Doppler'
+                if 'ANEST' in n:                          return 'Aplicación de medicamentos'
+                if 'FISIAT' in n and 'PROCED' in n:       return 'Procedimientos de fisiatría'
+                if 'FISIAT' in n and 'CONSUL' in n:       return '_pool'
+                if 'NEUROLOG' in n and 'CONSUL' in n:     return '_pool'
+                if 'PROCED' in n and 'NEUROLOG' in n:     return '_pool'
+                return None
+
+            _sched_disp = defaultdict(int)
+            _sched_pool = 0
+            for con in consultorios:
+                d = con.get('disponibles') or 0
+                k = _map_consultorio_svc(con['consultorio'])
+                if k == '_pool':
+                    _sched_pool += d
+                elif k:
+                    _sched_disp[k] += d
+            _sched_pool_x_svc = _sched_pool // 3
+
+            # Servicios para los que usamos disponibles reales del schedule
+            _USA_SCHED_DISP = {
+                'Polisomnografías', 'Ecografías y Doppler', 'PET-CT',
+                'Electroencefalograma', 'Procedimientos de fisiatría',
+                'Aplicación de medicamentos',
+            }
+
             comparativo = []
             for item in _comp.values():
+                svc = item['servicio']
                 cap = item['capacidad_excel']
                 ag  = item['agendados']
-                if item['servicio'] in _POOL_COMPARTIDO:
+                if svc in _POOL_COMPARTIDO:
                     item['capacidad_excel'] = _CAP_X_SVC
-                    item['disponibles']     = max(_CAP_X_SVC - ag, 0)
-                    item['pct_ocupacion']   = round(ag / _CAP_X_SVC * 100, 1)
+                    item['disponibles']     = _sched_pool_x_svc
+                    item['pct_ocupacion']   = round(ag / _CAP_X_SVC * 100, 1) if _CAP_X_SVC else None
+                elif svc == 'Monitorizaciones':
+                    item['disponibles']   = None   # unidad horas: no comparable con slots
+                    item['pct_ocupacion'] = round(ag / cap * 100, 1) if cap else None
+                elif svc in _USA_SCHED_DISP and svc in _sched_disp:
+                    item['disponibles']   = _sched_disp[svc]
+                    item['pct_ocupacion'] = round(ag / cap * 100, 1) if cap else None
                 else:
-                    item['disponibles']     = max(cap - ag, 0) if cap else None
-                    item['pct_ocupacion']   = round(ag / cap * 100, 1) if cap else None
+                    item['disponibles']   = max(cap - ag, 0) if cap else None
+                    item['pct_ocupacion'] = round(ag / cap * 100, 1) if cap else None
                 comparativo.append(item)
             comparativo.sort(key=lambda x: (x['capacidad_excel'] == 0, -(x['agendados'] or 0)))
 
