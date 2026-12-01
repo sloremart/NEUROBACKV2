@@ -2890,3 +2890,18 @@ class UnirAnotacionesTests(SimpleTestCase):
         self.assertEqual(_unir_anotaciones([('930860', 4), ('930860', 4)]), '930860:4; 930860:4')
         self.assertEqual(_unir_anotaciones([('883101', 1)]), '883101:1')
         self.assertEqual(_unir_anotaciones([('', 8)]), '8')
+
+
+class NumerosAnotadosTests(SimpleTestCase):
+    """Caso 38907: transcripción literal de los renglones con CANTIDAD."""
+
+    def test_anotacion_al_pie(self):
+        from gedocumental.services.ai_revision import _numeros_anotados
+        self.assertEqual(_numeros_anotados(['Servicios Autorizados Cantidad', 'CANTIDAD 10']), {10})
+        self.assertEqual(_numeros_anotados(['Cantidad 1', 'CANTIDAD 10']), {1, 10})
+
+    def test_solo_la_tabla(self):
+        from gedocumental.services.ai_revision import _numeros_anotados
+        self.assertEqual(_numeros_anotados(['Cantidad 1']), {1})
+        self.assertEqual(_numeros_anotados([]), set())
+        self.assertEqual(_numeros_anotados(['Cantidad #8']), {8})

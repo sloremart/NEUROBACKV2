@@ -517,6 +517,41 @@ PROMPT_RELEER_CANTIDAD = (
 )
 
 
+PROMPT_RENGLONES_CANTIDAD = (
+    "Transcribe LITERALMENTE cada renglón de este documento que contenga la palabra \"CANTIDAD\" (en mayúsculas o "
+    "minúsculas), tal como está escrito, con el número que tenga en el mismo renglón o justo debajo. No interpretes, "
+    "no resumas y no omitas ninguno. Responde en JSON: {\"renglones\": [\"<texto del renglón>\", ...]}"
+)
+
+
+def _releer_renglones_cantidad(client, modelo: str, imagenes: list[str]) -> tuple[list, list]:
+    """Consulta corta: transcripción literal de los renglones con "CANTIDAD" (caso 38907). ([renglones], [tokens])."""
+    contenido = [{"type": "text", "text": "Documento escaneado: ver imágenes adjuntas."}]
+    contenido += [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img}", "detail": "high"}}
+                  for img in imagenes]
+    try:
+        respuesta = client.chat.completions.create(
+            model=modelo,
+            messages=[{"role": "system", "content": PROMPT_RENGLONES_CANTIDAD},
+                      {"role": "user", "content": contenido}],
+            response_format={"type": "json_object"},
+            max_tokens=200,
+            temperature=0,
+        )
+        uso = getattr(respuesta, 'usage', None)
+        tokens = [int(getattr(uso, 'prompt_tokens', 0) or 0), int(getattr(uso, 'completion_tokens', 0) or 0)]
+        renglones = json.loads(respuesta.choices[0].message.content or '{}').get("renglones") or []
+        return [str(r) for r in renglones if str(r).strip()] if isinstance(renglones, list) else [], tokens
+    except Exception as exc:
+        logger.warning("No se pudieron transcribir los renglones de cantidad: %s", exc)
+        return [], [0, 0]
+
+
+def _numeros_anotados(renglones: list) -> set:
+    """Números de "CANTIDAD N" en los renglones transcritos ('CANTIDAD 10' → {10}; el encabezado 'Cantidad' solo, nada)."""
+    return {int(n) for r in renglones or [] for n in re.findall(_ANOTACION_CANTIDAD, _plano_texto(r))}
+
+
 def _unir_anotaciones(leidas: list) -> str:
     """
     [(cups, n)] de la relectura → '891509:8; 930860:2' (sin CUPS legible queda solo el número).
@@ -1301,6 +1336,7 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
             and _releer_anotacion(resultado.get("cantidad_anotada"), datos_admision)):
         anotada, tokens = _releer_cantidad(client, modelo, imagenes)
         resultado["tokens"] = [a + b for a, b in zip(resultado.get("tokens") or [0, 0], tokens)]
+        logger.info("AUTORIZACION: relectura de la anotación de cantidad: '%s'", anotada)
         if (_anotada_igual_zeus(anotada, datos_admision, resultado.get("descripcion"))
                 or _anotacion_son_horas(anotada, datos_admision)):
             logger.info("AUTORIZACION: relectura 'CANTIDAD %s' coincide con Zeus, se descarta '%s'",
@@ -1321,6 +1357,19 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
                             horas, resultado.get("descripcion"))
                 resultado.update(tipo="OK", descripcion="Documento correcto", cantidad_anotada=f"{horas} HORAS",
                                  ajuste_cantidad=True)
+        if resultado["tipo"] != "OK" and len(set(_cantidades_zeus(datos_admision))) == 1:
+            # La relectura "interpretada" no es estable: con la misma imagen a veces devuelve tabla (1) y anotación
+            # (10), y a veces solo el 1 (caso 38907, Capital Salud). Se pide transcribir LITERAL cada renglón que
+            # diga "CANTIDAD" y el sistema saca el número; si alguno es el de Zeus, la autorización lo cubre.
+            renglones, tokens = _releer_renglones_cantidad(client, modelo, imagenes)
+            resultado["tokens"] = [a + b for a, b in zip(resultado.get("tokens") or [0, 0], tokens)]
+            numeros = _numeros_anotados(renglones)
+            logger.info("AUTORIZACION: renglones con CANTIDAD %s -> %s", renglones, numeros)
+            if _cantidades_zeus(datos_admision)[0] in numeros:
+                logger.info("AUTORIZACION: 'CANTIDAD %s' transcrita coincide con Zeus, se descarta '%s'",
+                            _cantidades_zeus(datos_admision)[0], resultado.get("descripcion"))
+                resultado.update(tipo="OK", descripcion="Documento correcto", ajuste_cantidad=True,
+                                 cantidad_anotada=str(_cantidades_zeus(datos_admision)[0]))
 
     # La autorización trae MÁS cantidad que la admisión y la ORDEN pide lo mismo que la admisión: el error es de
     # la autorización y la admisión está bien (caso 36734: autorización 883101 x2, orden y admisión x1)
