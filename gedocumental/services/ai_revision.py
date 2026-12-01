@@ -1235,8 +1235,12 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
     # la transcribe y el sistema compara, porque con varias autorizaciones en un PDF la IA no lo nota sola
     if ((tipo_documento or '').upper() == 'AUTORIZACION' and resultado["tipo"] == "OK"
             and resultado.get("paciente_coincide") != "NO"):
+        # La anotación "CANTIDAD N" también cuenta si está en el texto del PDF digital aunque la IA no la haya
+        # puesto en cantidad_anotada (caso 38907: Capital Salud, tabla "Cantidad 1" y "CANTIDAD 10" al pie)
+        import unicodedata
+        en_texto = re.findall(_ANOTACION_CANTIDAD, unicodedata.normalize('NFKD', texto or '').upper())
         distintas = _cantidades_distintas_zeus(resultado.get("cantidades_documento"), datos_admision,
-                                               resultado.get("cantidad_anotada"))
+                                               f"{resultado.get('cantidad_anotada') or ''} {' '.join(en_texto)}")
         # Autorizado como BILATERAL con cantidad 1: cubre los dos lados que factura la admisión (caso 37273)
         if distintas and _es_bilateral(texto, resultado) and all(z == 2 * doc for _, doc, z in distintas):
             distintas = []

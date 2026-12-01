@@ -2856,3 +2856,19 @@ class ReleerAnotacionCapitalSaludTests(SimpleTestCase):
         # Lo que devuelve la relectura ('053105:10') descarta el hallazgo
         self.assertTrue(_anotada_igual_zeus('053105:10', self.DATOS,
                                             'Cantidad autorizada en el documento es 1, pero la admisión requiere 10.'))
+
+
+class AnotacionEnTextoTests(SimpleTestCase):
+    """Caso 38907 (PDF digital): 'CANTIDAD 10' en el texto cuenta aunque la IA no la ponga en cantidad_anotada."""
+
+    def test_anotacion_del_texto_descarta_diferencia(self):
+        import re
+        import unicodedata
+        from gedocumental.services.ai_revision import _ANOTACION_CANTIDAD, _cantidades_distintas_zeus
+        datos = {'cups': ['053105 - BLOQUEO DE UNION MIONEURAL (cant. 10)']}
+        texto = ("Servicios Autorizados Cantidad\n053105 BLOQUEO DE UNIÓN MIONEURAL 1\n"
+                 "VALIDO HASTA 20270122\nCANTIDAD 10")
+        en_texto = re.findall(_ANOTACION_CANTIDAD, unicodedata.normalize('NFKD', texto).upper())
+        self.assertEqual(en_texto, ['10'])
+        self.assertEqual(_cantidades_distintas_zeus('053105:1', datos, ''), [('053105', 1, 10)])
+        self.assertEqual(_cantidades_distintas_zeus('053105:1', datos, ' '.join(en_texto)), [])
