@@ -208,7 +208,9 @@ class DashboardAgendadasView(APIView):
                                SUM(COALESCE(spp_e.Precio, spp_b.Precio, 0)) AS valor
                         FROM citas_procedimientos cp
                         JOIN citas cs ON cs.id = cp.id_cita
-                        LEFT JOIN contratos ct ON ct.codigo = cs.contrato
+                        -- citas.contrato es texto y a veces trae el código de empresa (ej. 'RES001'):
+                        -- TRY_CAST evita "Error converting data type varchar to bigint"
+                        LEFT JOIN contratos ct ON ct.codigo = TRY_CAST(cs.contrato AS BIGINT)
                         LEFT JOIN sis_proc_precios spp_e
                             ON spp_e.Cod_manual  = ct.manual
                             AND spp_e.Codigo_proc = cp.id_procedimiento
