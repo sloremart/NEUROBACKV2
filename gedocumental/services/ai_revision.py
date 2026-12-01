@@ -517,6 +517,16 @@ PROMPT_RELEER_CANTIDAD = (
 )
 
 
+def _unir_anotaciones(leidas: list) -> str:
+    """
+    [(cups, n)] de la relectura → '891509:8; 930860:2' (sin CUPS legible queda solo el número).
+    Si el mismo CUPS viene con 1 y con una cantidad mayor, el 1 es la columna "Cantidad" de la tabla, no una
+    anotación (caso 38907: la IA devolvió 053105:1 y 053105:10 y al sumarlos daba 11); se descarta el 1.
+    """
+    mayores = {c for c, n in leidas if c and n > 1}
+    return "; ".join(f"{c}:{n}" if c else str(n) for c, n in leidas if not (c in mayores and n == 1))
+
+
 def _releer_cantidad(client, modelo: str, imagenes: list[str]) -> tuple[str, list]:
     """Consulta corta: solo la anotación "CANTIDAD N" de la autorización escaneada. Devuelve (número, [tokens])."""
     contenido = [{"type": "text", "text": "Documento escaneado: ver imágenes adjuntas."}]
@@ -544,15 +554,15 @@ def _releer_cantidad(client, modelo: str, imagenes: list[str]) -> tuple[str, lis
         anotaciones = datos.get("anotaciones")
         if isinstance(anotaciones, list):
             # "891509:8; 930860:2" (sin CUPS legible queda solo el número)
-            partes = []
+            leidas = []
             for a in anotaciones:
                 if not isinstance(a, dict):
                     continue
                 n = re.findall(r'\d+', str(a.get("cantidad") or ''))
                 cups = re.findall(r'\d{6}', str(a.get("cups") or ''))
                 if n:
-                    partes.append(f"{cups[0]}:{n[0]}" if cups else n[0])
-            return "; ".join(partes), tokens
+                    leidas.append((cups[0] if cups else '', int(n[0])))
+            return _unir_anotaciones(leidas), tokens
         return str(datos.get("cantidad_anotada") or ''), tokens
     except Exception as exc:
         logger.warning("No se pudo releer la cantidad anotada: %s", exc)

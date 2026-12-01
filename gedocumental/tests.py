@@ -2872,3 +2872,21 @@ class AnotacionEnTextoTests(SimpleTestCase):
         self.assertEqual(en_texto, ['10'])
         self.assertEqual(_cantidades_distintas_zeus('053105:1', datos, ''), [('053105', 1, 10)])
         self.assertEqual(_cantidades_distintas_zeus('053105:1', datos, ' '.join(en_texto)), [])
+
+
+class UnirAnotacionesTests(SimpleTestCase):
+    """Caso 38907: la relectura devuelve la tabla (1) y la anotación (10) del mismo CUPS."""
+
+    def test_descarta_el_uno_de_la_tabla(self):
+        from gedocumental.services.ai_revision import _unir_anotaciones, _anotada_igual_zeus
+        unida = _unir_anotaciones([('053105', 1), ('053105', 10)])
+        self.assertEqual(unida, '053105:10')
+        datos = {'cups': ['053105 - BLOQUEO DE UNIÓN MIONEURAL 10 PUNTOS (cant. 10)']}
+        self.assertTrue(_anotada_igual_zeus(unida, datos))
+
+    def test_varias_autorizaciones_se_conservan(self):
+        from gedocumental.services.ai_revision import _unir_anotaciones
+        self.assertEqual(_unir_anotaciones([('891509', 8), ('930860', 2)]), '891509:8; 930860:2')
+        self.assertEqual(_unir_anotaciones([('930860', 4), ('930860', 4)]), '930860:4; 930860:4')
+        self.assertEqual(_unir_anotaciones([('883101', 1)]), '883101:1')
+        self.assertEqual(_unir_anotaciones([('', 8)]), '8')
