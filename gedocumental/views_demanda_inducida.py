@@ -811,10 +811,44 @@ def capacidad_instalada_view(request):
                 row = cur.fetchone()
                 return (row[0] or 0, row[1] or 0)
 
+            def _cups_sum_horas(asunto_like, cups_patterns):
+                """Suma horas desde el sufijo del CUPS (ej. 891901-12 → 12h por cita)."""
+                like_clauses = ' OR '.join(
+                    f"cp.id_procedimiento LIKE '{p}'" for p in cups_patterns
+                )
+                cur.execute(f"""
+                    SELECT
+                        COUNT(DISTINCT sub.id),
+                        ISNULL(SUM(sub.horas), 0),
+                        COUNT(DISTINCT CASE WHEN sub.estudio IS NOT NULL THEN sub.id END),
+                        ISNULL(SUM(CASE WHEN sub.estudio IS NOT NULL THEN sub.horas ELSE 0 END), 0)
+                    FROM (
+                        SELECT c.id, c.estudio,
+                               MAX(CASE
+                                   WHEN CHARINDEX('-', cp.id_procedimiento) > 0
+                                   THEN TRY_CAST(SUBSTRING(cp.id_procedimiento,
+                                        CHARINDEX('-', cp.id_procedimiento)+1, 10) AS INT)
+                                   ELSE 1
+                               END) AS horas
+                        FROM citas c
+                        JOIN sis_asunto sa ON sa.id = c.asunto
+                        JOIN citas_procedimientos cp ON cp.id_cita = c.id
+                        WHERE CAST(c.fecha AS DATE) >= %s
+                          AND CAST(c.fecha AS DATE) <= %s
+                          AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
+                          AND sa.nombre LIKE %s
+                          AND ({like_clauses})
+                        GROUP BY c.id, c.estudio
+                    ) sub
+                """, [fecha_ini, fecha_fin, asunto_like])
+                row = cur.fetchone()
+                return (row[0] or 0, row[1] or 0, row[2] or 0, row[3] or 0)
+                # (count_citas, horas_ag, count_conf, horas_conf)
+
             # 2c. Potenciales evocados (dentro de PROCEDIMIENTOS FISIATRIA)
             # 89151[0-3]: BAEP (891510) + auditivos latencia media/larga + somatosensitivos (891511-891513)
             # 89153[0-2]: motores con estimulación magnética + visuales (891530-891532)
-            # NO incluye EMG (952301) ni neuroconducciones (95462x) — esos van en Procedimientos fisiatría
+            # NO incluye EMG (952301) ni neuroconducciones (95462x)
             _potenciales_ag, _potenciales_conf = _cups_split('%%FISIATR%%', [
                 '89151[0-3]%%', '89153[0-2]%%',
             ])
@@ -822,8 +856,8 @@ def capacidad_instalada_view(request):
             _infiltraciones_ag, _infiltraciones_conf = _cups_split('%%FISIATR%%', [
                 '86140[1-2]%%',
             ])
-            # 2e. Monitorizaciones / videotelemetría (dentro de ELECTROENCEFALOGRAMAS)
-            _monitor_ag, _monitor_conf = _cups_split('%%ELECTRO%%', [
+            # 2e. Monitorizaciones — suma horas desde sufijo CUPS (891901-12 = 12h, etc.)
+            _, _monitor_horas, _, _monitor_horas_conf = _cups_sum_horas('%%ELECTRO%%', [
                 '891901%%',
             ])
             # 2f. Inyecciones (toxina botulínica, dentro de PROCEDIMIENTOS NEUROLOGIA)
@@ -864,12 +898,13 @@ def capacidad_instalada_view(request):
                     _comp['Procedimientos de fisiatría']['confirmadas'] += max(conf - _potenciales_conf - _infiltraciones_conf, 0)
 
                 elif key == 'Electroencefalograma':
-                    mon = min(_monitor_ag, ag)
-                    eeg = ag - mon
-                    _comp['Monitorizaciones']['agendados']       += mon
-                    _comp['Monitorizaciones']['confirmadas']     += _monitor_conf
+                    # Monitorizaciones: se acumulan en horas (calculado aparte con _cups_sum_horas)
+                    # EEG residual = todos los del asunto ELECTRO que no son monitorizaciones
+                    _comp['Monitorizaciones']['agendados']       = _monitor_horas
+                    _comp['Monitorizaciones']['confirmadas']     = _monitor_horas_conf
+                    eeg = ag - min(_monitor_horas, ag)   # estudios EEG (sin monitorizaciones)
                     _comp['Electroencefalograma']['agendados']   += eeg
-                    _comp['Electroencefalograma']['confirmadas'] += max(conf - _monitor_conf, 0)
+                    _comp['Electroencefalograma']['confirmadas'] += max(conf - _monitor_horas_conf, 0)
 
                 elif key == 'Bloqueos':
                     iny = min(_inyecciones_ag, ag)
