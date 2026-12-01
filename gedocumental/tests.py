@@ -2905,3 +2905,26 @@ class NumerosAnotadosTests(SimpleTestCase):
         self.assertEqual(_numeros_anotados(['Cantidad 1']), {1})
         self.assertEqual(_numeros_anotados([]), set())
         self.assertEqual(_numeros_anotados(['Cantidad #8']), {8})
+
+
+class CondicionesPagoTranscritasTests(SimpleTestCase):
+    """Caso 38736: pantallazo Sanitas escaneado, 'Recaudo de pago: 20100.0' con Porcentaje/Pago compartido en 0."""
+
+    def test_cuota_moderadora_con_recaudo(self):
+        from gedocumental.services.ai_revision import _condiciones_pago_transcritas
+        r = _condiciones_pago_transcritas({'condiciones': 'Cuota Moderadora', 'recaudo': '20100.0',
+                                           'porcentaje': '0.0', 'pago_compartido': '0.0'})
+        self.assertEqual(r, {'requiere_pago': 'SI', 'tipo_cobro': 'CUOTA_MODERADORA', 'valor': '20100',
+                             'porcentaje': '0'})
+
+    def test_copago_en_fraccion(self):
+        from gedocumental.services.ai_revision import _condiciones_pago_transcritas
+        r = _condiciones_pago_transcritas({'condiciones': 'Copago', 'recaudo': '0.173', 'porcentaje': ''})
+        self.assertEqual((r['requiere_pago'], r['porcentaje']), ('SI', '17.3'))
+
+    def test_sin_cobro(self):
+        from gedocumental.services.ai_revision import _condiciones_pago_transcritas
+        self.assertEqual(_condiciones_pago_transcritas({'condiciones': 'Cuota Moderadora', 'recaudo': '0.0',
+                                                        'porcentaje': '0.0'})['requiere_pago'], 'NO')
+        self.assertEqual(_condiciones_pago_transcritas({'condiciones': 'NO REQUIERE PAGO'})['requiere_pago'], 'NO')
+        self.assertIsNone(_condiciones_pago_transcritas({}))

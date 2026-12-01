@@ -3002,8 +3002,85 @@ def analizar_documento(ruta_absoluta: str, tipo_documento: str, datos_admision: 
         # hallazgo: estudio y sedación siempre van en admisiones separadas (regla 2026-11-19; se quitó el hallazgo
         # 'La autorización trae servicios que no están en la admisión'). En esas admisiones el copago no se valida
         # (recaudo.con_sedacion)
+        antes = {k: resultado.get(k) for k in ("tipo", "descripcion")}
         _agregar_hallazgo_recaudo(resultado, datos_admision, texto)
+        # Pantallazo escaneado (Sanitas) con "no requiere pago": la IA suele tomar los ceros de "Porcentaje Copago" y
+        # "Valor pesos pago compartido" y no ver "Recaudo de pago: 20100.0" (caso 38736). Se transcriben literal
+        # los campos de pago y el sistema decide; si sí hay cobro, se vuelve a validar con esos datos.
+        if imagenes and 'no requiere pago' in str(resultado.get("hallazgo_recaudo") or ''):
+            campos, tokens = _releer_condiciones_pago(imagenes)
+            resultado["tokens"] = [a + b for a, b in zip(resultado.get("tokens") or [0, 0], tokens)]
+            releido = _condiciones_pago_transcritas(campos)
+            logger.info("AUTORIZACION: condiciones de pago transcritas %s -> %s", campos, releido)
+            if releido and releido["requiere_pago"] == "SI":
+                leido = resultado.get("recaudo") if isinstance(resultado.get("recaudo"), dict) else {}
+                resultado.update(antes, recaudo={**leido, **releido}, ajuste_recaudo_releido=True)
+                resultado.pop("hallazgo_recaudo", None)
+                _agregar_hallazgo_recaudo(resultado, datos_admision, texto)
     return resultado
+
+
+PROMPT_CONDICIONES_PAGO = (
+    "En esta autorización o validador de derechos, transcribe LITERALMENTE el valor escrito junto a cada uno de "
+    "estos rótulos (puede estar a la derecha o en el renglón de abajo; si hay salto de página, el valor puede "
+    "quedar en otra página que su rótulo): \"Condiciones de pago y recaudo de pago del Volante\" (o \"Condiciones "
+    "de pago\"), \"Recaudo de pago\", \"Porcentaje Copago\" y \"Valor pesos pago compartido\". Si dice \"no requiere "
+    "pago\" o \"exento\", ponlo en condiciones. No calcules ni interpretes; '' si el rótulo no aparece. "
+    "Responde en JSON: {\"condiciones\": \"\", \"recaudo\": \"\", \"porcentaje\": \"\", \"pago_compartido\": \"\"}"
+)
+
+
+def _releer_condiciones_pago(imagenes: list[str]) -> tuple[dict, list]:
+    """Consulta corta: transcripción literal de los campos de pago de la autorización (caso 38736). ({}, [tokens])."""
+    from openai import OpenAI
+    api_key = getattr(settings, 'OPENAI_API_KEY', '') or os.environ.get('OPENAI_API_KEY', '')
+    modelo = getattr(settings, 'OPENAI_MODEL', '') or os.environ.get('OPENAI_MODEL', '') or MODELO_POR_DEFECTO
+    contenido = [{"type": "text", "text": "Documento escaneado: ver imágenes adjuntas."}]
+    contenido += [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img}", "detail": "high"}}
+                  for img in imagenes]
+    try:
+        respuesta = OpenAI(api_key=api_key).chat.completions.create(
+            model=modelo,
+            messages=[{"role": "system", "content": PROMPT_CONDICIONES_PAGO}, {"role": "user", "content": contenido}],
+            response_format={"type": "json_object"},
+            max_tokens=120,
+            temperature=0,
+        )
+        uso = getattr(respuesta, 'usage', None)
+        tokens = [int(getattr(uso, 'prompt_tokens', 0) or 0), int(getattr(uso, 'completion_tokens', 0) or 0)]
+        datos = json.loads(respuesta.choices[0].message.content or '{}')
+        return (datos if isinstance(datos, dict) else {}), tokens
+    except Exception as exc:
+        logger.warning("No se pudieron transcribir las condiciones de pago: %s", exc)
+        return {}, [0, 0]
+
+
+def _condiciones_pago_transcritas(campos: dict) -> dict | None:
+    """
+    Condiciones de pago a partir de los campos transcritos, con las reglas del validador de Sanitas
+    (_recaudo_validador_sanitas): "Recaudo de pago" >= 1 es el valor en pesos; entre 0 y 1 es el copago en fracción
+    (0.173 = 17.3 %). None si no se transcribió el tipo de cobro ni un valor.
+    """
+    def numero(v):
+        m = re.search(r'\d+(?:[.,]\d+)?', str(v or ''))
+        try:
+            return float(m.group(0).replace(',', '.')) if m else None
+        except ValueError:
+            return None
+    condiciones = _plano_texto((campos or {}).get("condiciones"))
+    rec, pct = numero((campos or {}).get("recaudo")), numero((campos or {}).get("porcentaje"))
+    if re.search(r'NO REQUIERE|EXENT', condiciones):
+        return {'requiere_pago': 'NO', 'tipo_cobro': '', 'valor': '0', 'porcentaje': '0'}
+    tipo = 'COPAGO' if 'COPAGO' in condiciones else 'CUOTA_MODERADORA' if 'MODERADORA' in condiciones else ''
+    if not tipo or (rec is None and pct is None):
+        return None
+    pct = pct or 0
+    rec = rec or 0
+    if not pct and 0 < rec < 1:
+        pct = rec * 100
+    valor = rec if rec >= 1 else 0
+    return {'requiere_pago': 'SI' if (pct or valor) else 'NO', 'tipo_cobro': tipo,
+            'valor': str(int(valor)) if valor else '0', 'porcentaje': f"{pct:g}" if pct else '0'}
 
 
 def _cups_de_admision(datos_admision: dict) -> set:
