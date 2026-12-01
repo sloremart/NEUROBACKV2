@@ -8,10 +8,12 @@ from .views import (
     get_tecnicos,
     get_entidades,
     get_pacientes_agenda,
+    registros_excel,
 )
 
 urlpatterns = [
     path("registros/",           RegistroListCreateView.as_view(), name="sueno-registros"),
+    path("registros/excel/",     registros_excel,                  name="sueno-registros-excel"),
     path("registros/<int:pk>/",  RegistroDetailView.as_view(),     name="sueno-registro-detail"),
     path("estudios/",            get_estudios,                     name="sueno-estudios"),
     path("equipos/",             get_equipos,                      name="sueno-equipos"),

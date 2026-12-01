@@ -13,18 +13,68 @@ CUPS_SUENO = ("891402", "891703", "891704", "891901")
 ASUNTOS_SUENO = (14, 15, 16)
 
 
+def _filtrar_registros(params):
+    """Registros por rango de fechas y, opcionalmente, por especialista (nombre exacto guardado en el registro)."""
+    qs = RegistroEstudioSueno.objects.all()
+    fecha_inicio = params.get("fecha_inicio")
+    fecha_fin    = params.get("fecha_fin")
+    especialista = (params.get("especialista") or "").strip()
+    if fecha_inicio:
+        qs = qs.filter(fecha_realizacion__gte=fecha_inicio)
+    if fecha_fin:
+        qs = qs.filter(fecha_realizacion__lte=fecha_fin)
+    if especialista:
+        qs = qs.filter(especialista__iexact=especialista)
+    return qs
+
+
 class RegistroListCreateView(generics.ListCreateAPIView):
     serializer_class = RegistroEstudioSuenoSerializer
 
     def get_queryset(self):
-        qs = RegistroEstudioSueno.objects.all()
-        fecha_inicio = self.request.query_params.get("fecha_inicio")
-        fecha_fin    = self.request.query_params.get("fecha_fin")
-        if fecha_inicio:
-            qs = qs.filter(fecha_realizacion__gte=fecha_inicio)
-        if fecha_fin:
-            qs = qs.filter(fecha_realizacion__lte=fecha_fin)
-        return qs
+        return _filtrar_registros(self.request.query_params)
+
+
+@api_view(["GET"])
+def registros_excel(request):
+    """Consolidado en .xlsx con los mismos filtros de la tabla (fechas y especialista)."""
+    from io import BytesIO
+    from django.http import HttpResponse
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    columnas = [
+        ("Fecha realización", 14), ("Equipo", 12), ("Paciente", 34), ("Fecha nacimiento", 14),
+        ("Documento", 15), ("Estudio", 28), ("Especialista", 32), ("Entidad", 26), ("Técnico", 30),
+        ("Lectura", 9), ("Observaciones", 40),
+    ]
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Consolidado sueño"
+    ws.append([c for c, _ in columnas])
+    for celda, (_, ancho) in zip(ws[1], columnas):
+        celda.font = Font(bold=True, color="FFFFFF")
+        celda.fill = PatternFill("solid", fgColor="381A73")
+        ws.column_dimensions[celda.column_letter].width = ancho
+    for r in _filtrar_registros(request.query_params).order_by("fecha_realizacion", "id"):
+        ws.append([
+            r.fecha_realizacion, r.equipo, r.nombres_completos, r.fecha_nacimiento, r.numero_documento,
+            r.estudio_realizado, r.especialista, r.entidad, r.tecnico, "SÍ" if r.lectura_examen else "NO",
+            r.observaciones,
+        ])
+    for fila in ws.iter_rows(min_row=2):
+        fila[0].number_format = fila[3].number_format = "dd/mm/yyyy"
+        for celda in fila:
+            celda.alignment = Alignment(vertical="top", wrap_text=celda.column == 11)
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+
+    salida = BytesIO()
+    wb.save(salida)
+    resp = HttpResponse(salida.getvalue(),
+                        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp["Content-Disposition"] = 'attachment; filename="consolidado_sueno.xlsx"'
+    return resp
 
 
 class RegistroDetailView(generics.RetrieveUpdateDestroyAPIView):
