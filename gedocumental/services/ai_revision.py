@@ -3101,6 +3101,17 @@ def analizar_documento(ruta_absoluta: str, tipo_documento: str, datos_admision: 
             resultado = _llamar_openai(texto, imagenes, tipo_documento, datos_admision, firma_detectada=firma)
             resultado["tokens"] = [a + b for a, b in zip(primera["tokens"], resultado["tokens"])]
             resultado["llamadas"] = primera.get("llamadas", 1) + resultado.get("llamadas", 1)
+    # Comprobante ESCANEADO: la IA ve la hoja completa reducida y no nota una firma de trazo delgado sobre el rótulo
+    # "Firma del paciente" (caso 17915). Si dice que no hay firma, se mira solo la mitad de abajo ampliada.
+    if (_es_comprobante(tipo_documento) and firma is not True and imagenes and resultado.get("tipo") != "OK"
+            and resultado.get("paciente_coincide") != "NO"
+            and _solo_motivos_corregidos(resultado, {"firma_paciente": "SI"})):
+        firmado, tokens = _releer_firma(imagenes)
+        resultado["tokens"] = [a + b for a, b in zip(resultado.get("tokens") or [0, 0], tokens)]
+        if firmado:
+            logger.info("Comprobante escaneado: la relectura de la firma la encuentra; se descarta '%s'",
+                        resultado.get("descripcion"))
+            resultado.update(tipo="OK", descripcion="Documento correcto", firma_paciente="SI", ajuste_firma=True)
     resultado["modo"] = ("mixto" if texto else "imagen") if imagenes else "texto"
     if (tipo_documento or '').upper() == 'AUTORIZACION':
         # La autorización de un servicio facturado en otra admisión (ej. la sedación de la resonancia) NO es
@@ -3151,6 +3162,43 @@ def _mitades(imagen_b64: str, solape: float = 0.08) -> list[str]:
     except Exception as exc:
         logger.warning("No se pudo partir la imagen: %s", exc)
         return []
+
+
+PROMPT_FIRMA = (
+    "Estas imágenes son la parte de ABAJO de las hojas de un comprobante de atención escaneado. ¿Hay una FIRMA o "
+    "rúbrica hecha A MANO (trazo de lapicero, aunque sea delgado, corto o un garabato) en el espacio de \"Firma del "
+    "paciente\" (encima, sobre la línea o al lado del rótulo)? El texto impreso \"Firma del paciente\" solo NO es "
+    "una firma. Responde en JSON: {\"firma\": \"SI\" | \"NO\"}"
+)
+
+
+def _releer_firma(imagenes: list[str]) -> tuple[bool, list]:
+    """Consulta corta: si la mitad de abajo de las hojas trae la firma manuscrita del paciente. (bool, [tokens])."""
+    from openai import OpenAI
+    api_key = getattr(settings, 'OPENAI_API_KEY', '') or os.environ.get('OPENAI_API_KEY', '')
+    modelo = getattr(settings, 'OPENAI_MODEL', '') or os.environ.get('OPENAI_MODEL', '') or MODELO_POR_DEFECTO
+    abajo = [m[1] for m in (_mitades(img) for img in imagenes[-2:]) if len(m) == 2]
+    if not abajo:
+        return False, [0, 0]
+    contenido = [{"type": "text", "text": "Mitad inferior de las hojas: ver imágenes adjuntas."}]
+    contenido += [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img}", "detail": "high"}}
+                  for img in abajo]
+    try:
+        respuesta = OpenAI(api_key=api_key).chat.completions.create(
+            model=modelo,
+            messages=[{"role": "system", "content": PROMPT_FIRMA}, {"role": "user", "content": contenido}],
+            response_format={"type": "json_object"},
+            max_tokens=15,
+            temperature=0,
+            timeout=60,
+        )
+        uso = getattr(respuesta, 'usage', None)
+        tokens = [int(getattr(uso, 'prompt_tokens', 0) or 0), int(getattr(uso, 'completion_tokens', 0) or 0)]
+        valor = str(json.loads(respuesta.choices[0].message.content).get("firma") or '').strip().upper()
+        return valor == 'SI', tokens
+    except Exception as exc:
+        logger.warning("No se pudo releer la firma del comprobante: %s", exc)
+        return False, [0, 0]
 
 
 def _releer_condiciones_pago(imagenes: list[str]) -> tuple[dict, list]:

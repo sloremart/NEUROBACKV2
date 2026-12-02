@@ -3132,3 +3132,36 @@ class DocumentoNoExigidoYMedicoTests(SimpleTestCase):
         self.assertFalse(_es_nombre_de_medico('ANA MARIA OTRA PERSONA', adm, medicos))
         # El paciente con el mismo nombre de un médico es el paciente
         self.assertFalse(_es_nombre_de_medico('CARLOS EJEMPLO MORA', {'paciente': 'CARLOS EJEMPLO MORA'}, medicos))
+
+
+class FirmaComprobanteEscaneadoTests(SimpleTestCase):
+    """Caso 17915: comprobante escaneado con firma delgada sobre "Firma del paciente": se relee la mitad de abajo."""
+
+    SIN_FIRMA = {"tipo": "SOPORTES", "descripcion": "Ausencia de firma en el comprobante de la atención.",
+                 "firma_paciente": "NO", "paciente_coincide": "SI", "tokens": [10, 1], "llamadas": 1}
+
+    def _analizar(self, firmado, respuesta=None, firma_pdf=None):
+        from gedocumental.services import ai_revision
+        with mock.patch.object(ai_revision, '_detectar_firma_pdf', return_value=firma_pdf), \
+                mock.patch.object(ai_revision, '_leer_documento', return_value=('', ['img'])), \
+                mock.patch.object(ai_revision, '_llamar_openai', return_value=dict(respuesta or self.SIN_FIRMA)), \
+                mock.patch.object(ai_revision, '_releer_firma', return_value=(firmado, [5, 1])) as releer:
+            r = ai_revision.analizar_documento('/x/17915C.pdf', 'COMPROBANTE', {'paciente': 'PACIENTE FICTICIO'})
+        return r, releer
+
+    def test_firma_encontrada_en_relectura_queda_ok(self):
+        r, releer = self._analizar(True)
+        self.assertEqual(r['tipo'], 'OK')
+        self.assertEqual(r['firma_paciente'], 'SI')
+        self.assertEqual(r['tokens'], [15, 2])
+        releer.assert_called_once()
+
+    def test_sin_firma_en_relectura_mantiene_hallazgo(self):
+        r, _ = self._analizar(False)
+        self.assertEqual(r['tipo'], 'SOPORTES')
+
+    def test_otro_motivo_no_se_relee(self):
+        otro = dict(self.SIN_FIRMA, descripcion="Paciente no corresponde y ausencia de firma.", paciente_coincide="NO")
+        r, releer = self._analizar(True, respuesta=otro)
+        self.assertEqual(r['tipo'], 'SOPORTES')
+        releer.assert_not_called()
