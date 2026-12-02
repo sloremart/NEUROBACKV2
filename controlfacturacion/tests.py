@@ -396,9 +396,25 @@ class MedicoResultadoTests(SimpleTestCase):
             ruta = self._pdf_escaneado(carpeta)
             with mock.patch.object(mr, '_nombres_por_ia', return_value=[]) as ia:
                 r = mr.leer_medico(ruta, self.MEDICOS)
-        self.assertEqual(len(ia.call_args.args[0]), 4)
+        # 1ª consulta: solo la página 1 (+ su firma ampliada); 2ª: las páginas 4 y 5 (+ firma de la 5)
+        self.assertEqual([len(c.args[0]) for c in ia.call_args_list], [2, 3])
         self.assertEqual(r['cod_medicos'], set())
         self.assertEqual(r['modo'], 'imagen')
+
+    def test_eeg_firma_en_la_primera_pagina_no_lee_los_trazos(self):
+        # EEG: la firma va en la página 1 y las demás son trazos (caso 36673): si la página 1 trae al médico, no
+        # se renderizan ni se envían las demás
+        import tempfile
+        from unittest import mock
+        from controlfacturacion.services import medico_resultado as mr
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = self._pdf_escaneado(carpeta, paginas=6)
+            with mock.patch.object(mr, '_nombres_por_ia', return_value=['Dr. Andres Prueba']) as ia, \
+                    mock.patch.object(mr, '_imagenes_paginas', wraps=mr._imagenes_paginas) as render:
+                r = mr.leer_medico(ruta, self.MEDICOS)
+        self.assertEqual(ia.call_count, 1)
+        self.assertEqual([c.args[1] for c in render.call_args_list], [[0]])
+        self.assertEqual(r['cod_medicos'], {1})
 
     def test_nombre_con_palabras_pegadas(self):
         # PDF del equipo con el texto sin espacios (caso 34827)
