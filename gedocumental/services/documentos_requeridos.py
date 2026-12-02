@@ -117,6 +117,31 @@ def cumple(contrato: str, es_consulta: bool, tipos, primera_vez: bool = False, s
     return not faltantes(contrato, es_consulta, tipos, primera_vez, sedacion)
 
 
+def documento_no_exigido(admision_id, tipo_documento: str, datos: dict | None = None) -> bool:
+    """
+    True si la ORDEN o la AUTORIZACION no la exige el contrato para esa admisión (Colsanitas Plan Integral en consulta
+    de primera vez sin orden, MRC o Bolívar Póliza sin autorización, exonerada por directriz...). Lo que se cargue en
+    ese espacio no se valida: el hallazgo no aplica (caso 16218: "Acta Julio" cargada como orden de una consulta
+    de primera vez de Plan Integral). datos: la fila de datos_admisiones si ya se tiene.
+    """
+    tipo = (tipo_documento or '').strip().upper()
+    if tipo not in (ORDEN, AUTORIZACION) or not admision_id:
+        return False
+    try:
+        d = datos if datos is not None else datos_admisiones([admision_id]).get(int(admision_id))
+    except Exception as exc:
+        logging.getLogger(__name__).warning("No se pudo consultar si %s es exigida en la admisión %s: %s", tipo,
+                                            admision_id, exc)
+        return False
+    if not d:
+        return False
+    if d.get('sin_documentos'):
+        return True
+    exigidos = {t for grupo in requisitos(d['contrato'], d['es_consulta'], d['primera_vez'], d['sedacion'])
+                for t in grupo}
+    return tipo not in exigidos
+
+
 def datos_admisiones(admision_ids) -> dict:
     """
     {admisión: {'contrato', 'es_consulta', 'primera_vez', 'sedacion', 'anulada', 'sin_documentos'}} desde ZeusSalud.

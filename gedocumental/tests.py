@@ -3103,3 +3103,32 @@ class AdmisionAnuladaTests(SimpleTestCase):
         analizar.assert_not_called()
         registrar.assert_called_once()
         self.assertEqual(r['tipo'], 'OK')
+
+
+class DocumentoNoExigidoYMedicoTests(SimpleTestCase):
+    """Caso 16218: Colsanitas Plan Integral, consulta de primera vez; 'Acta Julio' cargada como orden con el nombre
+    de la neuróloga leído como paciente."""
+
+    def test_documento_no_exigido(self):
+        from gedocumental.services.documentos_requeridos import documento_no_exigido
+        plan = {'contrato': 'COLSANITAS PLAN INTEGRAL', 'es_consulta': True, 'primera_vez': True, 'sedacion': False,
+                'sin_documentos': False}
+        self.assertTrue(documento_no_exigido(16218, 'ORDEN', plan))
+        self.assertTrue(documento_no_exigido(16218, 'AUTORIZACION', plan))
+        # Control de Plan Integral sí exige orden
+        self.assertFalse(documento_no_exigido(16218, 'ORDEN', dict(plan, primera_vez=False)))
+        sanitas = dict(plan, contrato='SANITAS EVENTO CONTRIBUTIVO')
+        self.assertFalse(documento_no_exigido(1, 'ORDEN', sanitas))
+        self.assertFalse(documento_no_exigido(1, 'AUTORIZACION', sanitas))
+        # Comprobante y resultado siempre se validan
+        self.assertFalse(documento_no_exigido(16218, 'COMPROBANTE', plan))
+
+    def test_nombre_de_medico_no_es_otra_persona(self):
+        from gedocumental.services.ai_revision import _es_nombre_de_medico
+        medicos = [['LAURA', 'FICTICIA', 'PRUEBA', 'RUIZ'], ['CARLOS', 'EJEMPLO', 'MORA']]
+        adm = {'paciente': 'PEDRO PABLO MUESTRA SOLER'}
+        self.assertTrue(_es_nombre_de_medico('LAURA FICTICIA PRUEBA RUIZ', adm, medicos))
+        self.assertTrue(_es_nombre_de_medico('LAURA PRUEBA RUIZ', adm, medicos))
+        self.assertFalse(_es_nombre_de_medico('ANA MARIA OTRA PERSONA', adm, medicos))
+        # El paciente con el mismo nombre de un médico es el paciente
+        self.assertFalse(_es_nombre_de_medico('CARLOS EJEMPLO MORA', {'paciente': 'CARLOS EJEMPLO MORA'}, medicos))

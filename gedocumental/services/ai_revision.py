@@ -1631,6 +1631,41 @@ _PROFESIONAL_CERCA = re.compile(r'\bR\.?\s*M\b|REGISTRO\s+MEDICO|\bT\.?\s*P\b|TA
                                 r'MEDIC[OA]\s+(GENERAL|ESPECIALISTA|TRATANTE)|MEDICINA\s+(GENERAL|INTERNA|FISICA)')
 
 
+_medicos_zeus = {'hasta': 0.0, 'nombres': []}
+
+
+def _nombres_medicos_zeus() -> list:
+    """Nombres (tokens) de la tabla Medicos de Zeus, en caché una hora."""
+    import time
+    from django.db import connections
+    if time.monotonic() < _medicos_zeus['hasta']:
+        return _medicos_zeus['nombres']
+    try:
+        with connections['zeussalud'].cursor() as cursor:
+            cursor.execute("SELECT nombre FROM Medicos WHERE ISNULL(LTRIM(RTRIM(nombre)), '') <> ''")
+            nombres = [_tokens_nombre(_reparar_texto(r[0])) for r in cursor.fetchall()]
+    except Exception as exc:
+        logger.warning("No se pudo leer la tabla Medicos de Zeus: %s", exc)
+        return []
+    _medicos_zeus.update(hasta=time.monotonic() + 3600, nombres=[n for n in nombres if len(n) >= 2])
+    return _medicos_zeus['nombres']
+
+
+def _es_nombre_de_medico(nombre, datos_admision: dict, medicos: list | None = None) -> bool:
+    """
+    True si el nombre leído como paciente es el de un médico de Zeus (todas sus palabras, 2 o más, están en el nombre
+    del médico, o comparten 3 o más) y no es el paciente de la admisión.
+    """
+    leido = {t for t in _tokens_nombre(nombre) if t not in _NO_SON_NOMBRE}
+    if len(leido) < 2 or leido <= set(_tokens_nombre(datos_admision.get('paciente'))):
+        return False
+    for m in (medicos if medicos is not None else _nombres_medicos_zeus()):
+        propio = set(m)
+        if leido <= propio or len(leido & propio) >= 3:
+            return True
+    return False
+
+
 def _nombre_de_profesional_en_texto(nombre, texto) -> bool:
     """PDF digital: el nombre leído aparece en el texto seguido (o precedido) de R.M., registro o especialidad."""
     import unicodedata
@@ -1691,6 +1726,9 @@ def _clasificar_paciente(resultado: dict, texto: str, datos_admision: dict) -> s
     # PDF digital: el "paciente" leído es el médico que firma (va con R.M., registro o especialidad, caso 34508)
     if _nombre_de_profesional_en_texto(resultado.get('nombre_documento') or resultado.get('paciente_documento'),
                                        texto):
+        return "misma_persona"
+    # El "paciente" leído es un médico de Zeus (caso 16218: LORENA LUCIA PLAZAS RUIZ, neuróloga): no es otra persona
+    if _es_nombre_de_medico(resultado.get('nombre_documento') or resultado.get('paciente_documento'), datos_admision):
         return "misma_persona"
 
     # El nombre COMPLETO del paciente de la admisión está escrito en el documento: es su documento,
@@ -3330,6 +3368,14 @@ def revisar_archivo(archivo_obj, datos_admision: dict) -> dict | None:
     if datos_admision.get('anulada'):
         resultado = {"tipo": "OK", "descripcion": "Documento correcto (admisión anulada en SIESA: no se valida)",
                      "modo": "sistema"}
+        _registrar_revision(archivo_obj, resultado)
+        return resultado
+
+    # ORDEN o AUTORIZACION que el contrato no exige para esta admisión: no se valida (caso 16218)
+    from gedocumental.services.documentos_requeridos import documento_no_exigido
+    if documento_no_exigido(archivo_obj.Admision_id, archivo_obj.Tipo):
+        resultado = {"tipo": "OK", "descripcion": "Documento correcto (no lo exige el contrato para esta admisión: "
+                                                  "no se valida)", "modo": "sistema"}
         _registrar_revision(archivo_obj, resultado)
         return resultado
 

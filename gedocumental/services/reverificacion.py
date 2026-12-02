@@ -38,6 +38,7 @@ from gedocumental.services.ai_revision import (
     obtener_contexto_admision, cantidades_orden, _clasificar_paciente, _es_recien_nacido, _documento_de_la_mama,
     sin_grupo_inicial,
 )
+from gedocumental.services.documentos_requeridos import datos_admisiones, documento_no_exigido
 
 logger = logging.getLogger(__name__)
 
@@ -610,7 +611,7 @@ def reverificar_hallazgos_sin_ia(admision=None, tipo_documento=None, aplicar=Tru
     limite_relectura = ahora - timedelta(hours=REVERIFICAR_PDF_CADA_HORAS)
     inicio = time.monotonic()
     resumen = {'revisados': 0, CORREGIDO: 0, DESCARTADO: 0, 'requieren_ia': 0, 'pdf_leidos': 0, 'sin_archivo': 0}
-    detalle, contextos, autorizaciones, lecturas = [], {}, {}, {}
+    detalle, contextos, autorizaciones, lecturas, exigencias = [], {}, {}, {}, {}
 
     for h in _pendientes(admision, tipo_documento):
         resumen['revisados'] += 1
@@ -638,6 +639,18 @@ def reverificar_hallazgos_sin_ia(admision=None, tipo_documento=None, aplicar=Tru
         if datos.get('anulada'):
             # Admisión anulada en SIESA: no se exige nada; el hallazgo ya no aplica (caso 38996)
             decision = (DESCARTADO, "Admisión anulada en SIESA: no requiere documentos ni pasa a Cuentas Médicas.")
+        elif (h.TipoDocumento or '').upper() in ('ORDEN', 'AUTORIZACION'):
+            if h.AdmisionId not in exigencias:
+                try:
+                    fila = datos_admisiones([h.AdmisionId]).get(int(h.AdmisionId))
+                except Exception:
+                    fila = None
+                exigencias[h.AdmisionId] = {t: bool(fila) and documento_no_exigido(h.AdmisionId, t, fila)
+                                            for t in ('ORDEN', 'AUTORIZACION')}
+            if exigencias[h.AdmisionId].get((h.TipoDocumento or '').upper()):
+                # El contrato no exige ese documento en esta admisión: lo cargado ahí no se valida (caso 16218)
+                decision = (DESCARTADO, f"El contrato no exige {h.TipoDocumento.upper()} para esta admisión; "
+                                        "lo cargado no se valida.")
         releer = (decision is None and necesita_pdf(h.TipoDocumento, h.Descripcion)
                   and (forzar_pdf or h.FechaReverificacion is None or h.FechaReverificacion < limite_relectura)
                   and time.monotonic() - inicio < max_segundos_pdf)
