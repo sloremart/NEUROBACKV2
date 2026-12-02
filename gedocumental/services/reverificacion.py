@@ -36,6 +36,7 @@ from gedocumental.services.ai_revision import (
     _orden_con_mas_cantidad, _orden_aplicacion_medicamento, _consulta_en_orden, _anotacion_texto_igual_zeus, _solo_motivo_cantidad, _hallazgo_horas_como_cantidad, _orden_cubre_zeus, _cantidades_iguales, _procedimiento_libre_particular, _es_particular, _es_anestesia, _autorizacion_soat, _sin_diferencias, _cups_y_cantidades_como_zeus,
     _tokens_nombre, _NO_SON_NOMBRE, _autorizacion_de_mas_con_orden, _autorizacion_aplicacion_de_mas, _autorizacion_de_mas,
     obtener_contexto_admision, cantidades_orden, _clasificar_paciente, _es_recien_nacido, _documento_de_la_mama,
+    sin_grupo_inicial,
 )
 
 logger = logging.getLogger(__name__)
@@ -362,6 +363,9 @@ def evaluar_hallazgo(tipo_documento: str, descripcion: str, datos_admision: dict
         id_doc = _digitos(leido)
         if id_doc and id_doc == id_adm:
             return CORREGIDO, f"ZeusSalud ya tiene el número de documento del archivo ({id_doc})."
+        if sin_grupo_inicial(id_doc, id_adm):
+            return DESCARTADO, (f"La IA leyó el número sin el primer grupo de miles ({id_doc}); el documento trae "
+                                f"el de la admisión ({id_adm}).")
         if tipo in TIPOS_SOLO_PACIENTE:
             return _solo_paciente(leido)
         if (tipo in TIPOS_DE_TERCEROS and autorizacion and id_adm and _numero_parecido(id_doc, id_adm)

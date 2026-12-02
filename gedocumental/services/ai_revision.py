@@ -1810,16 +1810,29 @@ def _solo_motivos_corregidos(resultado: dict, ajustes: dict) -> bool:
     return False
 
 
+def sin_grupo_inicial(id_doc: str, id_adm: str) -> bool:
+    """
+    True si el número leído es el de la admisión SIN el primer grupo de miles: "CC 17,325,674" leído como
+    "325674" (caso 39423). La IA se come el grupo antes de la primera coma o punto; no es otro documento.
+    """
+    id_doc, id_adm = str(id_doc or ''), str(id_adm or '')
+    return (len(id_doc) >= 6 and len(id_doc) % 3 == 0 and id_adm.endswith(id_doc)
+            and 1 <= len(id_adm) - len(id_doc) <= 3)
+
+
 def _id_documento(resultado: dict, id_adm: str) -> str:
     """
     Número de documento que leyó la IA, solo dígitos. Más de 12 dígitos no es una cédula, TI ni registro
     civil (máximo 11): es un número de fórmula, orden o código de barras tomado por error → se ignora
-    (salvo que la admisión también tenga un número así de largo, ej. PEP).
+    (salvo que la admisión también tenga un número así de largo, ej. PEP). Si solo le faltó el primer grupo de
+    miles ("17,325,674" leído "325674"), es el de la admisión.
     """
     import re
     id_doc = re.sub(r'\D', '', str(resultado.get('identificacion_documento') or ''))
     if len(id_doc) > 12 and len(id_adm) <= 12:
         return ''
+    if sin_grupo_inicial(id_doc, id_adm):
+        return id_adm
     return id_doc
 
 

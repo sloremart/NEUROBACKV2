@@ -2992,3 +2992,29 @@ class CronMedicoResultadoTests(SimpleTestCase):
         procesar.assert_called_once_with({101, 202})
         self.assertEqual(filtro.call_args.kwargs['Tipo__iexact'], 'RESULTADO')
         self.assertIn('2 leídos ahora', comando.stdout._out.getvalue())
+
+
+class DocumentoSinGrupoInicialTests(SimpleTestCase):
+    """Caso 39423: la orden trae 'CC 17,325,674' y la IA leyó '325674' (se comió el primer grupo de miles)."""
+    ADM = {'paciente': 'PEDRO PABLO EJEMPLO PRUEBA', 'identificacion': 'CC 17325674', 'cups': []}
+
+    def test_regla(self):
+        from gedocumental.services.ai_revision import sin_grupo_inicial
+        self.assertTrue(sin_grupo_inicial('325674', '17325674'))
+        self.assertTrue(sin_grupo_inicial('325674', '1325674'))
+        self.assertTrue(sin_grupo_inicial('964198', '1120964198') is False)   # le faltan 4 dígitos: no es un grupo
+        self.assertFalse(sin_grupo_inicial('25674', '17325674'))    # no es un grupo completo de miles
+        self.assertFalse(sin_grupo_inicial('325675', '17325674'))   # otro número
+        self.assertFalse(sin_grupo_inicial('17325674', '17325674'))
+
+    def test_no_es_documento_incorrecto(self):
+        from gedocumental.services.ai_revision import _clasificar_paciente
+        r = _clasificar_paciente({'nombre_documento': 'EJEMPLO PEDRO PABLO', 'identificacion_documento': '325674'},
+                                 '', self.ADM)
+        self.assertNotEqual(r, 'documento_incorrecto')
+        self.assertNotEqual(r, 'otra_persona')
+
+    def test_reverificacion_descarta(self):
+        desc = ("Número de documento incorrecto: documento '325674', admisión 'CC 17325674' "
+                "(paciente PEDRO PABLO EJEMPLO PRUEBA).")
+        self.assertEqual(evaluar_hallazgo('ORDEN', desc, self.ADM)[0], DESCARTADO)
