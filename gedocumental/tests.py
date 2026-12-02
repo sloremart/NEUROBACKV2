@@ -3079,3 +3079,19 @@ class AutorizacionDeMasDescripcionTests(SimpleTestCase):
         self.assertFalse(_autorizacion_de_mas(d, self.ADM, ''))
         igual = "Cantidad autorizada no coincide: documento '2' para EMG, admisión '2'."
         self.assertFalse(_autorizacion_de_mas(igual, self.ADM, ''))
+
+
+class AdmisionAnuladaTests(SimpleTestCase):
+    """Caso 38996: admisión anulada en SIESA (estado 'N'); no se valida ni queda hallazgo."""
+
+    def test_revision_no_llama_a_la_ia(self):
+        from types import SimpleNamespace
+        from gedocumental.services import ai_revision
+        archivo = SimpleNamespace(Tipo='AUTORIZACION', IdArchivo=1, Admision_id=38996)
+        with mock.patch.object(ai_revision, '_registrar_revision') as registrar, \
+                mock.patch.object(ai_revision, 'analizar_documento') as analizar:
+            r = ai_revision.revisar_archivo(archivo, {'anulada': True, 'contrato': 'SANITAS EVENTO CONTRIBUTIVO',
+                                                      'cups': ['883101 - RESONANCIA (cant. 1)']})
+        analizar.assert_not_called()
+        registrar.assert_called_once()
+        self.assertEqual(r['tipo'], 'OK')

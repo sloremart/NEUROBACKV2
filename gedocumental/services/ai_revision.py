@@ -243,7 +243,7 @@ def obtener_contexto_admision(consecutivo) -> dict:
                     sp.tipo_id, sp.num_id,
                     sp.primer_nom, sp.segundo_nom, sp.primer_ape, sp.segundo_ape,
                     se.nombre AS entidad, c.alias AS contrato, sm.fecha_ing, c.nombre AS contrato_nombre,
-                    sm.obs, sp.fecha_naci
+                    sm.obs, sp.fecha_naci, sm.estado
                 FROM sis_maes sm
                 LEFT JOIN sis_paci sp ON sm.autoid = sp.autoid
                 LEFT JOIN sis_empre se ON LTRIM(RTRIM(sm.EPSPaciente)) = LTRIM(RTRIM(se.codigo))
@@ -267,6 +267,8 @@ def obtener_contexto_admision(consecutivo) -> dict:
                     # Apellidos y nacimiento: la orden de un recién nacido viene a nombre de la mamá (caso 33358)
                     "apellidos": _reparar_texto(' '.join((p or '').strip() for p in fila[4:6] if (p or '').strip())),
                     "fecha_nacimiento": str(fila[11].date() if hasattr(fila[11], 'date') else fila[11] or ''),
+                    # sis_maes.estado 'N': admisión anulada en SIESA (el paciente no se hizo el examen)
+                    "anulada": len(fila) > 12 and str(fila[12] or '').strip().upper() == 'N',
                 })
 
             cursor.execute(
@@ -3320,6 +3322,13 @@ def revisar_archivo(archivo_obj, datos_admision: dict) -> dict | None:
     # no se validan. Se registra OK sin llamar a la IA (sin costo) para que no quede como pendiente de revisión.
     if _es_particular(datos_admision):
         resultado = {"tipo": "OK", "descripcion": "Documento correcto (admisión particular: no se valida)",
+                     "modo": "sistema"}
+        _registrar_revision(archivo_obj, resultado)
+        return resultado
+
+    # Admisión ANULADA en SIESA: no se exige nada ni pasa a Cuentas Médicas; no se valida (caso 38996)
+    if datos_admision.get('anulada'):
+        resultado = {"tipo": "OK", "descripcion": "Documento correcto (admisión anulada en SIESA: no se valida)",
                      "modo": "sistema"}
         _registrar_revision(archivo_obj, resultado)
         return resultado

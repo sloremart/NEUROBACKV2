@@ -635,6 +635,9 @@ def reverificar_hallazgos_sin_ia(admision=None, tipo_documento=None, aplicar=Tru
             otras = [v for k, v in lecturas[h.AdmisionId].items() if k != h.IdArchivo_id]
         decision = evaluar_hallazgo(h.TipoDocumento, h.Descripcion, datos, autorizacion=autorizacion, otras=otras,
                                     cantidades=getattr(h, 'Cantidades', ''))
+        if datos.get('anulada'):
+            # Admisión anulada en SIESA: no se exige nada; el hallazgo ya no aplica (caso 38996)
+            decision = (DESCARTADO, "Admisión anulada en SIESA: no requiere documentos ni pasa a Cuentas Médicas.")
         releer = (decision is None and necesita_pdf(h.TipoDocumento, h.Descripcion)
                   and (forzar_pdf or h.FechaReverificacion is None or h.FechaReverificacion < limite_relectura)
                   and time.monotonic() - inicio < max_segundos_pdf)
