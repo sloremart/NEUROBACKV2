@@ -596,6 +596,14 @@ class DocumentosRequeridosTests(SimpleTestCase):
         from gedocumental.services.documentos_requeridos import faltantes
         return faltantes(contrato, consulta, tipos, primera_vez)
 
+    def test_soat_sin_autorizacion(self):
+        # Caso 39020: Previsora SOAT no requiere autorización
+        for contrato in ('PREVISORA SOAT', 'AXA COLPATRIA SEGUROS S.A.'):
+            self.assertEqual(self.f(contrato, False, ['ORDEN', 'COMPROBANTE']), [], contrato)
+        # FOMAG ("FIDUCIARIA LA PREVISORA") sí la exige
+        self.assertIn('AUTORIZACION', self.f('FIDEICOMISOS PATRIMONIOS AUTONOMOS FIDUCIARIA LA PREVISORA', False,
+                                             ['ORDEN', 'COMPROBANTE']))
+
     def test_eps_exige_los_tres(self):
         for contrato in ('CAPITAL SALUD SUBSIDIADO', 'SANITAS EVENTO CONTRIBUTIVO', 'FOMAG', 'SALUD TOTAL CONTRIBUTIVO',
                          'EJERCITO', 'COMPENSAR', 'MULTISALUD IPS', 'IPS ONCOLIFE', 'POLICIA ESTUDIOS DEL SUEÑO'):
