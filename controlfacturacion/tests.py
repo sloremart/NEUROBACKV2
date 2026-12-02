@@ -251,6 +251,18 @@ class ErroresResultadoTests(SimpleTestCase):
         from controlfacturacion.views_auditoria import errores_resultado
         self.assertEqual(errores_resultado('Ausencia del reporte: 5 días desde el ingreso sin RESULTADO cargado.'), [])
         self.assertEqual(errores_resultado("Paciente no corresponde: documento 'PEDRO PRUEBA', admisión 'JUAN EJEMPLO'."), [])
+        # Diagnóstico CIE-10 leído como procedimiento (caso 7711): falso positivo de la IA
+        self.assertEqual(errores_resultado(
+            "Procedimiento realizado no corresponde al de la admisión: documento 'H818 - OTROS TRASTORNOS DE LA "
+            "FUNCION VESTIBULAR', admisión '890374 - CONSULTA DE CONTROL'."), [])
+
+    def test_procedimiento_cups_distinto_si_es_error(self):
+        from controlfacturacion.views_auditoria import errores_resultado
+        cat = lambda d: [c for c, _, _ in errores_resultado(d)]
+        self.assertEqual(cat("Procedimiento realizado no corresponde al de la admisión: documento '883101 - RESONANCIA "
+                             "DE CEREBRO', admisión '883210 - RESONANCIA DE COLUMNA'."), ['ESTUDIO'])
+        self.assertEqual(cat("Procedimiento realizado no corresponde: documento 'RX DE TORAX', admisión 'RX DE "
+                             "FEMUR'."), ['ESTUDIO'])
 
     def test_categorias(self):
         from controlfacturacion.views_auditoria import errores_resultado

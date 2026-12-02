@@ -1086,7 +1086,11 @@ def resolver_lumier(request):
 # Hallazgos de la revisión de RESULTADOS (RevisionIA) que son un error de lo que escribió el médico.
 # No cuentan: el resultado sin cargar ("Ausencia del reporte"), el documento de otro paciente (error de cargue)
 # ni lo que el sistema descartó porque la IA leyó mal el documento.
-NO_ES_ERROR_MEDICO = re.compile(r'ausencia del reporte|sin resultado cargado|paciente no corresponde', re.IGNORECASE)
+NO_ES_ERROR_MEDICO = re.compile(
+    r'ausencia del reporte|sin resultado cargado|paciente no corresponde|'
+    # La IA leyó el diagnóstico CIE-10 de la historia (H818, M545, G43X) como el procedimiento realizado: falso
+    # positivo, no error del médico (caso 7711; los hallazgos cerrados antes del arreglo 1360a88 seguían contando)
+    r"documento\s*(?:trae|tiene|reporta|es)?\s*:?\s*['\"‘“]?\s*[A-Za-z]\d{2}[0-9Xx]?\b", re.IGNORECASE)
 CATEGORIAS_ERROR_RESULTADO = (
     ('NOMBRE', 'Nombre del paciente mal escrito',
      re.compile(r'nombre del (usuario|paciente)', re.IGNORECASE)),
