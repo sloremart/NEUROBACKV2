@@ -221,6 +221,12 @@ def verificar_recaudo(recaudo_doc: dict, estudio) -> tuple[str, str] | None:
     # Un porcentaje o valor mayor a 0 prevalece sobre otro campo en 0
     # (ej. "Valor pesos pago compartido: 0.0" con "Porcentaje Copago: 11.5").
     con_cobro = bool(porcentaje_doc or valor_doc)
+    if exonerado and con_cobro:
+        # "Exoneración" con condición de pago Copago y porcentaje (caso 39088, Sanitas: "Copago", "Recaudo de pago:
+        # 0.100", "Porcentaje Copago: 10.0"): la IA marcó una exoneración que el pantallazo contradice; vale el cobro
+        logger.info("Admisión %s: exoneración leída con porcentaje/valor de cobro (%s / %s); se ignora la exoneración",
+                    estudio, porcentaje_doc, valor_doc)
+        exonerado = False
     # Recaudo 0 y porcentaje 0 (Sanitas: "Cuota Moderadora", "Recaudo de pago: 0", "Porcentaje Copago: 0.0"):
     # no se cobra, aunque la IA diga requiere_pago SI por el nombre de la condición de pago
     sin_pago = exonerado or (not con_cobro and (requiere == 'NO'

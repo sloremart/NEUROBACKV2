@@ -2016,6 +2016,19 @@ class RecaudoTests(SimpleTestCase):
         # En contributivo el tipo sí cuenta
         self.assertIn('Tipo de cobro incorrecto', self._verificar(doc, **dict(zeus, regimen=1))[1])
 
+    def test_exoneracion_con_porcentaje_de_copago(self):
+        # Caso 39088: Sanitas subsidiado, pantallazo "Copago", "Recaudo de pago: 0.100", "Porcentaje Copago: 10.0";
+        # la IA marcó exoneración SI. Con porcentaje de copago no hay exoneración: vale el cobro
+        doc = {'requiere_pago': 'SI', 'tipo_cobro': 'COPAGO', 'valor': '0.100', 'porcentaje': '10.0',
+               'exoneracion': 'SI'}
+        zeus = dict(regimen=2, contrato='SANITAS EVENTO SUBSIDIADO', servicios=[('RESONANCIA', 473000.0)],
+                    valor_servicios=473000.0, copago=47300.0)
+        r = self._verificar(doc, **zeus)
+        self.assertFalse(r and 'exoneración' in r[1], r)
+        # Exoneración sin ningún cobro en el documento: sigue siendo hallazgo si se cobró
+        r = self._verificar({'requiere_pago': 'NO_INDICA', 'exoneracion': 'SI'}, **zeus)
+        self.assertIn('alerta de exoneración', r[1])
+
     def test_cuota_moderadora_sanitas_mal_leida(self):
         # Caso 37167: validador escaneado "Recaudo de pago: 5000.0" leído como 600; SIESA cobró 5.000
         doc = {'requiere_pago': 'SI', 'tipo_cobro': 'CUOTA_MODERADORA', 'valor': '600.0', 'porcentaje': '0.0',
