@@ -531,6 +531,10 @@ def detalle_medico(request, cod_medico: int):
         'valor_hora': _num(datos['valor_hora'].get(cod_medico)),
         'tiene_formato_fisiatria': any(h.cups_base(l['cod_servicio']) in sum((list(c) for _, c in COLUMNAS_FISIATRIA), [])
                                        for l in lineas),
+        # Médico que se maneja en Lumier (imágenes): solo a ellos se les muestran los botones de Lumier
+        'tiene_lumier': any(h.es_imagen(l['cod_servicio']) or l.get('lumier') for l in lineas)
+                        or any(cod_medico in (x.get('cod_medico_zeus'), x.get('cod_medico_lumier'))
+                               for x in datos['hallazgos']),
     })
 
 
