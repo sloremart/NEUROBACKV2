@@ -396,10 +396,38 @@ class MedicoResultadoTests(SimpleTestCase):
             ruta = self._pdf_escaneado(carpeta)
             with mock.patch.object(mr, '_nombres_por_ia', return_value=[]) as ia:
                 r = mr.leer_medico(ruta, self.MEDICOS)
-        # 1ª consulta: solo la página 1 (+ su firma ampliada); 2ª: las páginas 4 y 5 (+ firma de la 5)
-        self.assertEqual([len(c.args[0]) for c in ia.call_args_list], [2, 3])
+        # 1ª consulta: solo la página 1 (+ su firma ampliada); 2ª: la 2 (polisomnografía) y la 4 y 5 (+ firma de la 5)
+        self.assertEqual([len(c.args[0]) for c in ia.call_args_list], [2, 4])
         self.assertEqual(r['cod_medicos'], set())
         self.assertEqual(r['modo'], 'imagen')
+
+    def test_polisomnografia_nombre_en_la_segunda_pagina(self):
+        # Informe de 5 páginas con la firma y el nombre en texto en la página 2: se encuentra sin IA
+        import os
+        import tempfile
+        import unittest
+        from unittest import mock
+        from controlfacturacion.services import medico_resultado as mr
+        try:
+            from reportlab.pdfgen import canvas
+        except ImportError:
+            raise unittest.SkipTest('reportlab no instalado')
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = os.path.join(carpeta, 'psg.pdf')
+            c = canvas.Canvas(ruta)
+            for pagina in range(1, 6):
+                c.drawString(50, 800, f'POLISOMNOGRAFIA BASAL - HOJA {pagina} - INDICE DE APNEA HIPOPNEA Y SATURACION')
+                if pagina == 2:
+                    c.drawString(50, 200, 'Atentamente,')
+                    c.drawString(50, 180, 'Dra. Laura Ficticia Ruiz')
+                    c.drawString(50, 160, 'MEDICO FISIATRA')
+                c.showPage()
+            c.save()
+            with mock.patch.object(mr, '_nombres_por_ia') as ia:
+                r = mr.leer_medico(ruta, self.MEDICOS)
+        ia.assert_not_called()
+        self.assertEqual(r['cod_medicos'], {3})
+        self.assertEqual(r['modo'], 'texto')
 
     def test_eeg_firma_en_la_primera_pagina_no_lee_los_trazos(self):
         # EEG: la firma va en la página 1 y las demás son trazos (caso 36673): si la página 1 trae al médico, no

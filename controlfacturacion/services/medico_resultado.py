@@ -25,6 +25,7 @@ RENGLON_OTRO_MEDICO = re.compile(
     r'REMIT|SOLICIT|ORDENAD|ORDENA\b|TRATANTE|IMPRES|IMPRIM|TRANSCRI|REFIER|ENVIAD|ENVIA\b|USUARIO|REMISION|'
     r'INTERCONSULTA|DIRIGID|SE REMITE|REMITE A|CONTROL CON|VALORACION POR|CITA CON', re.IGNORECASE)
 MIN_TEXTO = 80          # menos caracteres = PDF escaneado (se lee la imagen)
+PRIMERAS_PAGINAS = 3    # el nombre se busca en las primeras páginas y en las últimas (polisomnografía: firma en la 2)
 TIEMPO_IA = 90          # segundos máximos de espera a la IA (antes podía quedarse 10 min)
 MAX_PAGINAS_IA = 3      # primera y últimas páginas (encabezado y firma)
 
@@ -132,14 +133,14 @@ def _abrir_pdf(ruta: str):
 
 def _texto_paginas(pdf) -> str:
     """
-    Texto de la primera y las últimas páginas (encabezado y firma; las del medio de un EEG son trazos de varios MB,
-    caso 36673 de 6,5 MB), con pdfium (motor en C). pdfplumber
+    Texto de las primeras PRIMERAS_PAGINAS y de las 2 últimas (encabezado y firma; polisomnografía firmada en la
+    hoja 2; las del medio de un EEG son trazos de varios MB, caso 36673), con pdfium (motor en C). pdfplumber
     analiza cada trazo del PDF: un informe de EEG con los trazos dibujados tardaba 88 s y un núcleo al 100 %
     (caso 36673); pdfium lo hace en una fracción de segundo.
     """
     n = len(pdf)
     textos = []
-    for i in indices_firma(n):
+    for i in sorted(set(range(min(n, PRIMERAS_PAGINAS))) | set(indices_firma(n))):
         pagina = pdf[i]
         try:
             textpage = pagina.get_textpage()
@@ -207,7 +208,8 @@ def leer_medico(ruta: str, medicos: list[dict], activos: set | None = None) -> d
         # Primero SOLO la página 1: en los EEG y estudios con trazos la firma va en la primera y las demás son
         # los trazos del examen, pesados y sin la firma (caso 36673)
         nombres, cods = _leer_con_ia(_imagenes_paginas(pdf, [0]), medicos, activos)
-        ultimas = [i for i in indices_firma(len(pdf)) if i > 0]
+        # Después: la página 2 (polisomnografía: la firma va en la segunda hoja) y las últimas
+        ultimas = sorted({i for i in (1, *indices_firma(len(pdf))) if 0 < i < len(pdf)})
         if not cods and ultimas:
             # Escaneado de varias páginas con la firma al final
             mas, cods = _leer_con_ia(_imagenes_paginas(pdf, ultimas), medicos, activos)
