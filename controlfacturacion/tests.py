@@ -458,3 +458,8 @@ class MedicoResultadoTests(SimpleTestCase):
         self.assertFalse(h.valida_medico_resultado('998702', 'SEDACION'))
         self.assertFalse(h.valida_medico_resultado('123456', 'ANESTESIA GENERAL'))
         self.assertTrue(h.valida_medico_resultado('890374', 'CONSULTA DE CONTROL NEUROLOGIA'))
+
+    def test_enfermeria_no_se_valida(self):
+        # Infusión a nombre de la jefe de enfermería: no hay médico que comparar con el resultado
+        self.assertFalse(h.valida_medico_resultado('992990', 'INYECCION O INFUSION', 'ENFERMERIA EN SALUD FAMILIAR'))
+        self.assertTrue(h.valida_medico_resultado('992990', 'INYECCION O INFUSION', 'NEUROLOGIA'))

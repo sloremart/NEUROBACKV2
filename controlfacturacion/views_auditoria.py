@@ -189,7 +189,8 @@ def _estado_resultado(l: dict, mr: dict | None, medicos: dict, resoluciones: dic
     | SIN_MEDICO (leído, no se identificó el médico) | NO_APLICA (agenda, sedación, sin médico)
     """
     if (l['tipo'] != 'SERVICIO' or l['cod_medico'] == SIN_MEDICO
-            or not h.valida_medico_resultado(l['cod_servicio'], l['descripcion'])):
+            or not h.valida_medico_resultado(l['cod_servicio'], l['descripcion'],
+                                             medicos.get(l['cod_medico'], {}).get('especialidad', ''))):
         return {'estado': 'NO_APLICA'}
     if not mr:
         return {'estado': 'PENDIENTE'}
@@ -309,7 +310,8 @@ def construir(periodo: str) -> dict:
         # El médico al que se le paga debe ser el que firma el RESULTADO de la admisión (regla 2026-11-30)
         mr = res_medico.get(l['estudio'])
         if (mr and l['tipo'] == 'SERVICIO' and l['cod_medico'] != SIN_MEDICO
-                and h.valida_medico_resultado(l['cod_servicio'], l['descripcion'])):
+                and h.valida_medico_resultado(l['cod_servicio'], l['descripcion'],
+                                              medicos.get(l['cod_medico'], {}).get('especialidad', ''))):
             base_res = dict(base_hallazgo, medico_pagado=medicos.get(l['cod_medico'], {}).get('nombre', ''),
                             cod_medico_pagado=l['cod_medico'], leido=' | '.join(mr['nombres']))
             if mr['cods'] and l['cod_medico'] not in mr['cods']:

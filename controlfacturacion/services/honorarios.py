@@ -149,8 +149,13 @@ CUPS_SIN_VALIDAR_RESULTADO = ('998702',)
 NO_VALIDA_RESULTADO = r'SEDACION|ANESTESI'
 
 
-def valida_medico_resultado(cod_servicio, descripcion='') -> bool:
-    """True si el médico de la línea debe ser el que firma el RESULTADO de la admisión."""
+def valida_medico_resultado(cod_servicio, descripcion='', especialidad='') -> bool:
+    """
+    True si el médico de la línea debe ser el que firma el RESULTADO de la admisión. No aplica a enfermería ni a
+    otros profesionales que no son médicos (infusiones 992990 de la jefe de enfermería: ella misma firma).
+    """
+    if any(n in plano(especialidad) for n in _NO_MEDICOS):
+        return False
     if cups_base(cod_servicio) in CUPS_SIN_VALIDAR_RESULTADO:
         return False
     return not re.search(NO_VALIDA_RESULTADO, plano(descripcion))
