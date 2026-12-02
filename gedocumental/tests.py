@@ -2944,6 +2944,19 @@ class NumerosAnotadosTests(SimpleTestCase):
         # Todo en 1: no hay anotación que buscar
         self.assertFalse(_anotaciones_cubren_zeus({1}, {'cups': ['890274 - CONSULTA (cant. 1)']}))
 
+    def test_anotacion_mayor_cubre_y_ccantidad(self):
+        # Caso 35176: "SUPERIORES CANTIDAD 8" (EMG) y "CCANTIDAD 8" (neuroconducción); Zeus EMG 2 y NC 8
+        from gedocumental.services.ai_revision import _anotaciones_cubren_zeus, _numeros_anotados_lista
+        adm = {'cups': ['930860 - ELECTROMIOGRAFIA (cant. 2)', '891509 - NEUROCONDUCCION (cant. 8)']}
+        numeros = _numeros_anotados_lista(['Cantidad 1', 'SUPERIORES CANTIDAD 8', 'Cantidad 1', 'CCANTIDAD 8'])
+        self.assertEqual(numeros, [1, 8, 1, 8])
+        self.assertTrue(_anotaciones_cubren_zeus(numeros, adm))
+        # Una sola anotación 8 no alcanza para las dos cantidades
+        self.assertFalse(_anotaciones_cubren_zeus([1, 8, 1], adm))
+        # Se factura más de lo anotado: hallazgo
+        self.assertFalse(_anotaciones_cubren_zeus([8, 4], {'cups': ['930860 - EMG (cant. 6)',
+                                                                   '891509 - NC (cant. 8)']}))
+
 
 class CondicionesPagoTranscritasTests(SimpleTestCase):
     """Caso 38736: pantallazo Sanitas escaneado, 'Recaudo de pago: 20100.0' con Porcentaje/Pago compartido en 0."""

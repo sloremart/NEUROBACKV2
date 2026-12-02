@@ -553,15 +553,27 @@ def _zeus_con_cantidad(datos_admision: dict) -> set:
     return {n for n in _cantidades_zeus(datos_admision) if n > 1}
 
 
-def _anotaciones_cubren_zeus(numeros: set, datos_admision: dict) -> bool:
-    """True si cada cantidad de Zeus mayor que 1 está entre los "CANTIDAD N" transcritos (caso 39142: {2, 8})."""
-    esperadas = _zeus_con_cantidad(datos_admision)
-    return bool(esperadas) and esperadas <= set(numeros or ())
+def _anotaciones_cubren_zeus(numeros, datos_admision: dict) -> bool:
+    """
+    True si los "CANTIDAD N" transcritos cubren las cantidades de Zeus mayores que 1: la mayor anotación con la mayor
+    cantidad, la segunda con la segunda... y cada anotación es igual o MAYOR (se puede facturar menos de lo
+    autorizado). Caso 39142: anotaciones 2 y 8, Zeus 2 y 8. Caso 35176: anotaciones 8 y 8 ("SUPERIORES CANTIDAD 8",
+    "CCANTIDAD 8"), Zeus EMG 2 y neuroconducción 8.
+    """
+    esperadas = sorted((n for n in _cantidades_zeus(datos_admision) if n > 1), reverse=True)
+    anotadas = sorted((int(n) for n in numeros or () if int(n) > 1), reverse=True)
+    return (bool(esperadas) and len(anotadas) >= len(esperadas)
+            and all(a >= e for a, e in zip(anotadas, esperadas)))
 
 
 def _numeros_anotados(renglones: list) -> set:
     """Números de "CANTIDAD N" en los renglones transcritos ('CANTIDAD 10' → {10}; el encabezado 'Cantidad' solo, nada)."""
-    return {int(n) for r in renglones or [] for n in re.findall(_ANOTACION_CANTIDAD, _plano_texto(r))}
+    return set(_numeros_anotados_lista(renglones))
+
+
+def _numeros_anotados_lista(renglones: list) -> list:
+    """Como _numeros_anotados pero conserva los repetidos (dos autorizaciones con "CANTIDAD 8", caso 35176)."""
+    return [int(n) for r in renglones or [] for n in re.findall(_ANOTACION_CANTIDAD, _plano_texto(r))]
 
 
 def _unir_anotaciones(leidas: list) -> str:
@@ -1383,7 +1395,7 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
             # "CANTIDAD 8" de la neuroconducción; la relectura interpretada dio 930860:1, la tabla)
             renglones, tokens = _releer_renglones_cantidad(client, modelo, imagenes)
             resultado["tokens"] = [a + b for a, b in zip(resultado.get("tokens") or [0, 0], tokens)]
-            numeros = _numeros_anotados(renglones)
+            numeros = _numeros_anotados_lista(renglones)
             logger.info("AUTORIZACION: renglones con CANTIDAD %s -> %s", renglones, numeros)
             if _anotaciones_cubren_zeus(numeros, datos_admision):
                 logger.info("AUTORIZACION: 'CANTIDAD %s' transcritas coinciden con Zeus, se descarta '%s'",
@@ -2753,7 +2765,7 @@ def _cantidad_anotada(texto: str, esperadas: list) -> bool:
     return len(anotadas) >= len(esperadas)
 
 
-_ANOTACION_CANTIDAD = r'\bCANTIDAD\s*(?:[:=#]|N[O°º]\.?)?\s*(\d{1,3})\b(?![.,]\d)'
+_ANOTACION_CANTIDAD = r'\bC?CANTIDAD\s*(?:[:=#]|N[O°º]\.?)?\s*(\d{1,3})\b(?![.,]\d)'
 
 
 def _anotadas_por_autorizacion(texto: str) -> str:
