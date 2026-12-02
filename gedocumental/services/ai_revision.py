@@ -3165,40 +3165,68 @@ def _mitades(imagen_b64: str, solape: float = 0.08) -> list[str]:
 
 
 PROMPT_FIRMA = (
-    "Estas imágenes son la parte de ABAJO de las hojas de un comprobante de atención escaneado. ¿Hay una FIRMA o "
-    "rúbrica hecha A MANO (trazo de lapicero, aunque sea delgado, corto o un garabato) en el espacio de \"Firma del "
-    "paciente\" (encima, sobre la línea o al lado del rótulo)? El texto impreso \"Firma del paciente\" solo NO es "
-    "una firma. Responde en JSON: {\"firma\": \"SI\" | \"NO\"}"
+    "Estas imágenes son recortes de la parte de ABAJO de las hojas de un comprobante de atención escaneado (cada "
+    "mitad inferior partida en izquierda y derecha, con el contraste realzado). Busca el rótulo \"Firma del "
+    "paciente\" (o \"Firma\") y mira justo ENCIMA de él, sobre la línea y a su lado. ¿Hay una firma o rúbrica hecha "
+    "A MANO (trazo de lapicero, aunque sea delgado, corto, un garabato o una rayita con curva)? El texto impreso "
+    "solo NO es una firma. Primero describe en pocas palabras lo que ves encima del rótulo y después responde. "
+    "Responde en JSON: {\"encima_del_rotulo\": \"...\", \"firma\": \"SI\" | \"NO\"}"
 )
+
+# Modelo para la relectura de la firma: gpt-4o ve mucho mejor los trazos delgados que gpt-4o-mini y en imágenes
+# cobra menos tokens (el mini multiplica los tokens de cada imagen); caso 17915
+MODELO_FIRMA = 'gpt-4o'
+
+
+def _recortes_firma(imagen_b64: str) -> list[str]:
+    """Mitad inferior de la hoja partida en izquierda y derecha (se solapan), en gris y con el contraste realzado."""
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(io.BytesIO(base64.b64decode(imagen_b64))) as img:
+            gris = ImageOps.autocontrast(img.convert('L'), cutoff=1)
+            ancho, alto = gris.size
+            abajo = gris.crop((0, int(alto * 0.45), ancho, alto))
+            salida = []
+            for x0, x1 in ((0, int(ancho * 0.6)), (int(ancho * 0.4), ancho)):
+                buffer = io.BytesIO()
+                abajo.crop((x0, 0, x1, abajo.height)).save(buffer, format='PNG')
+                salida.append(base64.b64encode(buffer.getvalue()).decode())
+        return salida
+    except Exception as exc:
+        logger.warning("No se pudo recortar la zona de la firma: %s", exc)
+        return []
 
 
 def _releer_firma(imagenes: list[str]) -> tuple[bool, list]:
-    """Consulta corta: si la mitad de abajo de las hojas trae la firma manuscrita del paciente. (bool, [tokens])."""
+    """Consulta corta: si la parte de abajo de las hojas trae la firma manuscrita del paciente. (bool, [tokens])."""
     from openai import OpenAI
     api_key = getattr(settings, 'OPENAI_API_KEY', '') or os.environ.get('OPENAI_API_KEY', '')
-    modelo = getattr(settings, 'OPENAI_MODEL', '') or os.environ.get('OPENAI_MODEL', '') or MODELO_POR_DEFECTO
-    abajo = [m[1] for m in (_mitades(img) for img in imagenes[-2:]) if len(m) == 2]
-    if not abajo:
+    por_defecto = getattr(settings, 'OPENAI_MODEL', '') or os.environ.get('OPENAI_MODEL', '') or MODELO_POR_DEFECTO
+    modelo_firma = getattr(settings, 'OPENAI_MODEL_FIRMA', '') or os.environ.get('OPENAI_MODEL_FIRMA', '') or MODELO_FIRMA
+    recortes = [r for img in imagenes[-2:] for r in _recortes_firma(img)]
+    if not recortes:
         return False, [0, 0]
-    contenido = [{"type": "text", "text": "Mitad inferior de las hojas: ver imágenes adjuntas."}]
+    contenido = [{"type": "text", "text": "Recortes de la parte de abajo de las hojas: ver imágenes adjuntas."}]
     contenido += [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img}", "detail": "high"}}
-                  for img in abajo]
-    try:
-        respuesta = OpenAI(api_key=api_key).chat.completions.create(
-            model=modelo,
-            messages=[{"role": "system", "content": PROMPT_FIRMA}, {"role": "user", "content": contenido}],
-            response_format={"type": "json_object"},
-            max_tokens=15,
-            temperature=0,
-            timeout=60,
-        )
-        uso = getattr(respuesta, 'usage', None)
-        tokens = [int(getattr(uso, 'prompt_tokens', 0) or 0), int(getattr(uso, 'completion_tokens', 0) or 0)]
-        valor = str(json.loads(respuesta.choices[0].message.content).get("firma") or '').strip().upper()
-        return valor == 'SI', tokens
-    except Exception as exc:
-        logger.warning("No se pudo releer la firma del comprobante: %s", exc)
-        return False, [0, 0]
+                  for img in recortes]
+    for modelo in dict.fromkeys((modelo_firma, por_defecto)):
+        try:
+            respuesta = OpenAI(api_key=api_key).chat.completions.create(
+                model=modelo,
+                messages=[{"role": "system", "content": PROMPT_FIRMA}, {"role": "user", "content": contenido}],
+                response_format={"type": "json_object"},
+                max_tokens=120,
+                temperature=0,
+                timeout=60,
+            )
+            uso = getattr(respuesta, 'usage', None)
+            tokens = [int(getattr(uso, 'prompt_tokens', 0) or 0), int(getattr(uso, 'completion_tokens', 0) or 0)]
+            datos = json.loads(respuesta.choices[0].message.content)
+            logger.info("Relectura de la firma (%s): %s", modelo, datos)
+            return str(datos.get("firma") or '').strip().upper() == 'SI', tokens
+        except Exception as exc:
+            logger.warning("No se pudo releer la firma del comprobante con %s: %s", modelo, exc)
+    return False, [0, 0]
 
 
 def _releer_condiciones_pago(imagenes: list[str]) -> tuple[dict, list]:
