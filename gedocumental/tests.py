@@ -2918,6 +2918,19 @@ class NumerosAnotadosTests(SimpleTestCase):
         self.assertEqual(_numeros_anotados([]), set())
         self.assertEqual(_numeros_anotados(['Cantidad #8']), {8})
 
+    def test_varias_autorizaciones_cubren_zeus(self):
+        # Caso 39142: dos autorizaciones en el PDF, "CANTIDAD 2" (EMG) y "CANTIDAD 8" (neuroconducción)
+        from gedocumental.services.ai_revision import _anotaciones_cubren_zeus
+        adm = {'cups': ['930860 - ELECTROMIOGRAFÍA EN CADA EXTREMIDAD (cant. 2)',
+                        '891509 - NEUROCONDUCCIÓN (CADA NERVIO) (cant. 8)']}
+        self.assertTrue(_anotaciones_cubren_zeus({1, 2, 8}, adm))
+        self.assertFalse(_anotaciones_cubren_zeus({1, 8}, adm))     # falta la de la EMG
+        self.assertFalse(_anotaciones_cubren_zeus({1}, adm))        # solo la tabla
+        # Una sola cantidad en Zeus (caso 38907)
+        self.assertTrue(_anotaciones_cubren_zeus({1, 10}, {'cups': ['053105 - BLOQUEO (cant. 10)']}))
+        # Todo en 1: no hay anotación que buscar
+        self.assertFalse(_anotaciones_cubren_zeus({1}, {'cups': ['890274 - CONSULTA (cant. 1)']}))
+
 
 class CondicionesPagoTranscritasTests(SimpleTestCase):
     """Caso 38736: pantallazo Sanitas escaneado, 'Recaudo de pago: 20100.0' con Porcentaje/Pago compartido en 0."""

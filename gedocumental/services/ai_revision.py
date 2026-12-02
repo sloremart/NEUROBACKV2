@@ -548,6 +548,17 @@ def _releer_renglones_cantidad(client, modelo: str, imagenes: list[str]) -> tupl
         return [], [0, 0]
 
 
+def _zeus_con_cantidad(datos_admision: dict) -> set:
+    """Cantidades de Zeus mayores que 1: las que deben estar anotadas ("CANTIDAD N") en la autorización."""
+    return {n for n in _cantidades_zeus(datos_admision) if n > 1}
+
+
+def _anotaciones_cubren_zeus(numeros: set, datos_admision: dict) -> bool:
+    """True si cada cantidad de Zeus mayor que 1 está entre los "CANTIDAD N" transcritos (caso 39142: {2, 8})."""
+    esperadas = _zeus_con_cantidad(datos_admision)
+    return bool(esperadas) and esperadas <= set(numeros or ())
+
+
 def _numeros_anotados(renglones: list) -> set:
     """Números de "CANTIDAD N" en los renglones transcritos ('CANTIDAD 10' → {10}; el encabezado 'Cantidad' solo, nada)."""
     return {int(n) for r in renglones or [] for n in re.findall(_ANOTACION_CANTIDAD, _plano_texto(r))}
@@ -1364,19 +1375,21 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
                             horas, resultado.get("descripcion"))
                 resultado.update(tipo="OK", descripcion="Documento correcto", cantidad_anotada=f"{horas} HORAS",
                                  ajuste_cantidad=True)
-        if resultado["tipo"] != "OK" and len(set(_cantidades_zeus(datos_admision))) == 1:
+        if resultado["tipo"] != "OK" and _zeus_con_cantidad(datos_admision):
             # La relectura "interpretada" no es estable: con la misma imagen a veces devuelve tabla (1) y anotación
             # (10), y a veces solo el 1 (caso 38907, Capital Salud). Se pide transcribir LITERAL cada renglón que
-            # diga "CANTIDAD" y el sistema saca el número; si alguno es el de Zeus, la autorización lo cubre.
+            # diga "CANTIDAD" y el sistema saca los números: si están TODAS las cantidades de Zeus, la autorización
+            # las cubre. Con varias autorizaciones en el PDF también (caso 39142: "CANTIDAD 2" de la EMG y
+            # "CANTIDAD 8" de la neuroconducción; la relectura interpretada dio 930860:1, la tabla)
             renglones, tokens = _releer_renglones_cantidad(client, modelo, imagenes)
             resultado["tokens"] = [a + b for a, b in zip(resultado.get("tokens") or [0, 0], tokens)]
             numeros = _numeros_anotados(renglones)
             logger.info("AUTORIZACION: renglones con CANTIDAD %s -> %s", renglones, numeros)
-            if _cantidades_zeus(datos_admision)[0] in numeros:
-                logger.info("AUTORIZACION: 'CANTIDAD %s' transcrita coincide con Zeus, se descarta '%s'",
-                            _cantidades_zeus(datos_admision)[0], resultado.get("descripcion"))
+            if _anotaciones_cubren_zeus(numeros, datos_admision):
+                logger.info("AUTORIZACION: 'CANTIDAD %s' transcritas coinciden con Zeus, se descarta '%s'",
+                            sorted(numeros), resultado.get("descripcion"))
                 resultado.update(tipo="OK", descripcion="Documento correcto", ajuste_cantidad=True,
-                                 cantidad_anotada=str(_cantidades_zeus(datos_admision)[0]))
+                                 cantidad_anotada="; ".join(str(n) for n in sorted(_zeus_con_cantidad(datos_admision))))
 
     # La autorización trae MÁS cantidad que la admisión y la ORDEN pide lo mismo que la admisión: el error es de
     # la autorización y la admisión está bien (caso 36734: autorización 883101 x2, orden y admisión x1)
