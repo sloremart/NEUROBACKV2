@@ -3124,8 +3124,8 @@ class DocumentoNoExigidoYMedicoTests(SimpleTestCase):
         self.assertFalse(documento_no_exigido(16218, 'COMPROBANTE', plan))
 
     def test_nombre_de_medico_no_es_otra_persona(self):
-        from gedocumental.services.ai_revision import _es_nombre_de_medico
-        medicos = [['LAURA', 'FICTICIA', 'PRUEBA', 'RUIZ'], ['CARLOS', 'EJEMPLO', 'MORA']]
+        from gedocumental.services.ai_revision import _es_nombre_de_medico, _tokens_nombre
+        medicos = [_tokens_nombre('LAURA FICTICIA PRUEBA RUIZ'), _tokens_nombre('CARLOS EJEMPLO MORA')]
         adm = {'paciente': 'PEDRO PABLO MUESTRA SOLER'}
         self.assertTrue(_es_nombre_de_medico('LAURA FICTICIA PRUEBA RUIZ', adm, medicos))
         self.assertTrue(_es_nombre_de_medico('LAURA PRUEBA RUIZ', adm, medicos))
