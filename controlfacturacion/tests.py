@@ -391,7 +391,43 @@ class MedicoResultadoTests(SimpleTestCase):
             paginas[0].save(ruta, save_all=True, append_images=paginas[1:])
             texto, imagenes = _paginas_firma(ruta)
         self.assertEqual(texto, '')
-        self.assertEqual(len(imagenes), 3)
+        self.assertEqual(len(imagenes), 4)   # páginas 1, 4 y 5 + la zona de la firma ampliada
+
+    def test_nombre_con_palabras_pegadas(self):
+        # PDF del equipo con el texto sin espacios (caso 34827)
+        from controlfacturacion.services.medico_resultado import medicos_en_texto
+        self.assertEqual(medicos_en_texto("CONCLUSION normal\nDR.LAURAFICTICIA R.\nMEDICO FISIATRA", self.MEDICOS), {3})
+        # Solo el nombre de pila pegado a otra palabra no basta
+        self.assertEqual(medicos_en_texto("ANDRESFELIPE vino", self.MEDICOS), set())
+
+    def _pdf_texto_sin_medico(self, carpeta):
+        # PDF con texto (informe del equipo) en el que el médico solo va en la firma pegada como imagen
+        import os
+        from PIL import Image, ImageDraw
+        img = Image.new('RGB', (600, 800), 'white')
+        ImageDraw.Draw(img).text((20, 20), 'ELECTROENCEFALOGRAMA ' * 10, fill='black')
+        ruta = os.path.join(carpeta, 'eeg.pdf')
+        img.save(ruta)
+        return ruta
+
+    def test_texto_sin_nombre_va_a_la_ia_con_la_firma(self):
+        import tempfile
+        from unittest import mock
+        from controlfacturacion.services import medico_resultado as mr
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = self._pdf_texto_sin_medico(carpeta)
+            texto_largo = 'ELECTROENCEFALOGRAMA DE VIGILIA Y SUEÑO NORMAL. ' * 5
+            with mock.patch('gedocumental.services.ai_revision._leer_documento', return_value=(texto_largo, [])), \
+                    mock.patch.object(mr, '_paginas_firma', side_effect=[('', []), ('', ['p1', 'firma'])]) as firma, \
+                    mock.patch.object(mr, '_nombres_por_ia', return_value=['Dr. Carlos Ejemplo']) as ia:
+                r = mr.leer_medico(ruta, self.MEDICOS)
+        self.assertEqual(firma.call_args_list[1].kwargs, {'todas': True})
+        self.assertEqual(ia.call_args.args[0], ['p1', 'firma'])
+        # La IA recibe la lista de médicos (sin enfermería) para asociar firmas borrosas
+        self.assertIn('CARLOS EJEMPLO MORA', ia.call_args.args[1])
+        self.assertNotIn('DIANA SOPORTE PEREZ', ia.call_args.args[1])
+        self.assertEqual(r['cod_medicos'], {2})
+        self.assertEqual(r['modo'], 'imagen')
 
     def test_sedacion_no_se_valida(self):
         self.assertFalse(h.valida_medico_resultado('998702', 'SEDACION'))

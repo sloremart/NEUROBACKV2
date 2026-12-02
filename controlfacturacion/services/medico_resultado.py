@@ -33,9 +33,18 @@ PROMPT_MEDICO = (
     "junto a la firma, el registro médico o la especialidad; o en \"Médico\", \"Profesional\", \"Atendido por\", "
     "\"Realizado por\", \"Médico informante\"). NO escribas el médico que remite o solicita, el médico tratante "
     "que ordenó el estudio, la persona que imprime o transcribe, ni el paciente. Si firman varios profesionales "
-    "del mismo estudio, escríbelos todos. Si no aparece ninguno, deja la lista vacía. Responde en JSON: "
+    "del mismo estudio, escríbelos todos. La firma suele ser una imagen pegada con un sello (\"Dr. ...\", R.M., "
+    "especialidad): lee el nombre del sello. Si no aparece ninguno o no se alcanza a leer, deja la lista vacía; "
+    "no adivines. Responde en JSON: "
     '{"medicos": ["<nombre tal como está escrito>", ...]}'
 )
+# Se agrega a PROMPT_MEDICO con los médicos de Zeus: ayuda a leer firmas borrosas ("Dr. Roberto Ortega") sin
+# confundirlas con el paciente (caso 36673: leyó "ORTIZ MONTIJO, CARLOS" de la paciente)
+PROMPT_CANDIDATOS = (
+    "\nMédicos de la institución: {nombres}. Si el sello o el nombre corresponde a uno de ellos, escribe el nombre "
+    "como está en esta lista. El nombre del paciente (\"Paciente:\") nunca es el médico."
+)
+FRACCION_FIRMA = 0.5    # mitad inferior de la última página: zona de la firma, ampliada para la IA
 
 
 def _palabras(nombre) -> list[str]:
@@ -60,15 +69,26 @@ def medicos_en_texto(texto: str, medicos: list[dict]) -> set[int]:
         if len(palabras) < 2:
             continue
         apellidos = set(palabras[-2:]) if len(palabras) >= 3 else {palabras[-1]}
+        # Dos palabras del nombre seguidas sin espacio (PDF del equipo con el texto pegado: "WILLINGTONCHONA")
+        pegados = [a + b for i, a in enumerate(palabras) for b in palabras[i + 1:]
+                   if ({a, b} & apellidos) and len(a + b) >= 10]
         for v in ventanas:
             presentes = {p for p in palabras if f' {p} ' in v}
-            if len(presentes) >= 2 and presentes & apellidos:
+            compacto = v.replace(' ', '')
+            if (len(presentes) >= 2 and presentes & apellidos) or any(x in compacto for x in pegados):
                 encontrados.add(int(m['codigo']))
                 break
     return encontrados
 
 
-def _nombres_por_ia(imagenes: list[str]) -> list[str]:
+def _candidatos(medicos: list[dict], activos: set | None) -> list[str]:
+    """Nombres de los médicos con producción reciente (sin enfermería, técnicos, etc.) para orientar a la IA."""
+    return sorted({m['nombre'] for m in medicos
+                   if m.get('nombre') and (not activos or int(m['codigo']) in activos)
+                   and not any(n in h.plano(m.get('especialidad')) for n in h._NO_MEDICOS)})
+
+
+def _nombres_por_ia(imagenes: list[str], candidatos: list[str] | None = None) -> list[str]:
     from openai import OpenAI
     api_key = getattr(settings, 'OPENAI_API_KEY', '') or os.environ.get('OPENAI_API_KEY', '')
     if not api_key:
@@ -79,7 +99,9 @@ def _nombres_por_ia(imagenes: list[str]) -> list[str]:
                   for img in imagenes]
     respuesta = OpenAI(api_key=api_key).chat.completions.create(
         model=modelo, temperature=0, max_tokens=300, response_format={"type": "json_object"},
-        messages=[{"role": "system", "content": PROMPT_MEDICO}, {"role": "user", "content": contenido}])
+        messages=[{"role": "system", "content": PROMPT_MEDICO + (
+            PROMPT_CANDIDATOS.format(nombres='; '.join(candidatos)) if candidatos else '')},
+                  {"role": "user", "content": contenido}])
     try:
         nombres = json.loads(respuesta.choices[0].message.content or '{}').get('medicos') or []
     except ValueError:
@@ -94,30 +116,47 @@ def indices_firma(total: int, maximo: int = MAX_PAGINAS_IA) -> list[int]:
     return sorted({0, *range(max(total - (maximo - 1), 0), total)})
 
 
-def _paginas_firma(ruta: str) -> tuple[str, list[str]]:
+def _png(imagen) -> str:
+    import base64
+    import io
+    buffer = io.BytesIO()
+    imagen.convert('RGB').save(buffer, format='PNG')
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
+def _paginas_firma(ruta: str, todas: bool = False) -> tuple[str, list[str]]:
     """
     (texto, imágenes) de la primera y las últimas páginas del PDF. La lectura general de RESULTADO solo da las
     primeras páginas (2 imágenes, hasta la página 6) y la firma suele ir en la última.
+    todas=True: también la imagen de las páginas con texto, más la mitad inferior de la última ampliada (PDF de
+    texto con la firma y el sello pegados como imagen, casos 34827 y 36673).
     """
-    import base64
-    import io
     import pdfplumber
     from gedocumental.services.ai_revision import MIN_CARACTERES_TEXTO
     textos, imagenes = [], []
     try:
         with pdfplumber.open(ruta) as pdf:
-            for i in indices_firma(len(pdf.pages)):
+            paginas = indices_firma(len(pdf.pages))
+            for i in paginas:
                 pagina = pdf.pages[i]
                 texto = (pagina.extract_text() or '').strip()
                 if len(texto) >= MIN_CARACTERES_TEXTO:
                     textos.append(texto)
-                else:
-                    buffer = io.BytesIO()
-                    pagina.to_image(resolution=200).original.convert('RGB').save(buffer, format='PNG')
-                    imagenes.append(base64.b64encode(buffer.getvalue()).decode())
+                if todas or len(texto) < MIN_CARACTERES_TEXTO:
+                    imagenes.append(_png(pagina.to_image(resolution=200).original))
+            if paginas and imagenes:
+                ultima = pdf.pages[paginas[-1]]
+                zona = (0, float(ultima.height) * (1 - FRACCION_FIRMA), float(ultima.width), float(ultima.height))
+                imagenes.append(_png(ultima.crop(zona).to_image(resolution=300).original))
     except Exception as exc:
         logger.warning('No se pudieron leer las páginas de firma de %s: %s', ruta, exc)
     return '\n'.join(textos), imagenes
+
+
+def _sin_titulo(nombre: str) -> str:
+    """'Dr. Roberto Ortega R.M. 0984-99' -> 'Roberto Ortega': el título y el registro impiden asociarlo con Zeus."""
+    nombre = re.sub(r'\b(DRA?|DOCTORA?|MD|M\.D|R\.?M|REG(ISTRO)?)\b\.?', ' ', str(nombre or ''), flags=re.IGNORECASE)
+    return ' '.join(re.sub(r'[\d.\-]+', ' ', nombre).split())
 
 
 def leer_medico(ruta: str, medicos: list[dict], activos: set | None = None) -> dict:
@@ -136,18 +175,21 @@ def leer_medico(ruta: str, medicos: list[dict], activos: set | None = None) -> d
         if cods:
             nombres = ', '.join(m['nombre'] for m in medicos if int(m['codigo']) in cods)
             return {'cod_medicos': cods, 'nombres': nombres, 'modo': 'texto'}
+        if not imagenes and ruta.lower().endswith('.pdf'):
+            # El nombre no está en el texto: la firma y el sello van como imagen pegada (casos 34827, 36673)
+            imagenes = _paginas_firma(ruta, todas=True)[1]
         if not imagenes:
             return {'cod_medicos': set(), 'nombres': '', 'modo': 'texto'}
     if not imagenes:
         raise ValueError('El documento no tiene texto ni imágenes legibles')
-    if len(imagenes) > MAX_PAGINAS_IA:
-        imagenes = [imagenes[0]] + imagenes[-(MAX_PAGINAS_IA - 1):]
-    nombres = _nombres_por_ia(imagenes)
-    cods = {c for c in (h.asociar_medico(n, medicos, activos) for n in nombres) if c}
+    if len(imagenes) > MAX_PAGINAS_IA + 1:   # páginas + recorte de la firma
+        imagenes = [imagenes[0]] + imagenes[-MAX_PAGINAS_IA:]
+    nombres = _nombres_por_ia(imagenes, _candidatos(medicos, activos))
+    cods = {c for c in (h.asociar_medico(_sin_titulo(n), medicos, activos) for n in nombres) if c}
     return {'cod_medicos': cods, 'nombres': ', '.join(nombres), 'modo': 'imagen'}
 
 
-def procesar(estudios, forzar: bool = False, progreso=None) -> dict:
+def procesar(estudios, forzar: bool = False, progreso=None, sin_medico: bool = False) -> dict:
     """
     Lee el médico de los RESULTADOS de esas admisiones que aún no se han leído (o todos con forzar).
     progreso(hechos, total): se llama después de cada archivo.
@@ -161,8 +203,10 @@ def procesar(estudios, forzar: bool = False, progreso=None) -> dict:
     for i in range(0, len(estudios), 1000):
         archivos += list(ArchivoFacturacion.objects.filter(Admision_id__in=estudios[i:i + 1000],
                                                           Tipo__iexact='RESULTADO'))
-    leidos = set(MedicoResultado.objects.filter(archivo_id__in=[a.pk for a in archivos])
-                 .values_list('archivo_id', flat=True)) if not forzar else set()
+    leidos = MedicoResultado.objects.filter(archivo_id__in=[a.pk for a in archivos])
+    if sin_medico:   # vuelve a leer los que quedaron sin médico identificado (lectura mejorada)
+        leidos = leidos.exclude(cod_medicos='')
+    leidos = set(leidos.values_list('archivo_id', flat=True)) if not forzar else set()
     pendientes = [a for a in archivos if a.pk not in leidos and a.RutaArchivo]
     medicos, activos = medicos_zeus(), _medicos_activos()
     conteo = {'archivos': len(archivos), 'leidos': 0, 'errores': 0, 'sin_medico': 0}

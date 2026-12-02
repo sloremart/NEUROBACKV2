@@ -4,6 +4,7 @@ Lee el médico que firma los RESULTADOS de las admisiones de un mes (auditoría 
     python manage.py leer_medicos_resultados                      # mes anterior
     python manage.py leer_medicos_resultados --periodo 2026-10
     python manage.py leer_medicos_resultados --admision 34102 --forzar
+    python manage.py leer_medicos_resultados --periodo 2026-11 --sin-medico   # relee los que quedaron sin médico
 """
 
 from django.core.management.base import BaseCommand
@@ -19,6 +20,8 @@ class Command(BaseCommand):
         parser.add_argument('--periodo', default='', help='YYYY-MM (por defecto el mes anterior)')
         parser.add_argument('--admision', type=int, nargs='*', help='Solo estas admisiones')
         parser.add_argument('--forzar', action='store_true', help='Vuelve a leer los ya leídos')
+        parser.add_argument('--sin-medico', action='store_true',
+                            help='Vuelve a leer solo los leídos en los que no se identificó el médico')
 
     def handle(self, *args, **o):
         if o['admision']:
@@ -33,7 +36,7 @@ class Command(BaseCommand):
             if hechos % 50 == 0 or hechos == total:
                 self.stdout.write(f'  {hechos}/{total}')
 
-        conteo = mres.procesar(estudios, forzar=o['forzar'], progreso=progreso)
+        conteo = mres.procesar(estudios, forzar=o['forzar'], progreso=progreso, sin_medico=o['sin_medico'])
         self.stdout.write(self.style.SUCCESS(
             f"Resultados: {conteo['archivos']} | leídos ahora: {conteo['leidos']} | sin médico identificado: "
             f"{conteo['sin_medico']} | errores: {conteo['errores']}"))
