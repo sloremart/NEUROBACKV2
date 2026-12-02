@@ -31,10 +31,12 @@ class Command(BaseCommand):
             periodo = o['periodo'] or h.periodo_anterior()
             estudios = {l['estudio'] for l in _lineas_zeus(periodo)}
             self.stdout.write(f'{periodo}: {len(estudios)} admisiones')
+            self.stdout.flush()
 
         def progreso(hechos, total):
             if hechos % 50 == 0 or hechos == total:
                 self.stdout.write(f'  {hechos}/{total}')
+                self.stdout.flush()   # avance visible aunque la salida vaya a un archivo (docker exec -d)
 
         conteo = mres.procesar(estudios, forzar=o['forzar'], progreso=progreso, sin_medico=o['sin_medico'])
         self.stdout.write(self.style.SUCCESS(
