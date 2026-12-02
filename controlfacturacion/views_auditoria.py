@@ -110,6 +110,13 @@ def _lineas_zeus(periodo: str) -> list[dict]:
               AND sd.TipoItem = 'Procedimiento'
               AND ISNULL(sd.ItemRevertido, 0) = 0
               AND ISNULL(sm.estado, '') <> 'N'
+              -- Cita cancelada o inasistida: la admisión tiene citas y ninguna quedó vigente
+              AND NOT (EXISTS (SELECT 1 FROM citas c WHERE c.estudio = sd.estudio)
+                       AND NOT EXISTS (SELECT 1 FROM citas c WHERE c.estudio = sd.estudio
+                                       AND LTRIM(RTRIM(ISNULL(c.estado, ''))) NOT IN ('C', 'CA', 'NC', 'I', 'IN', 'INC')))
+              -- Consulta sin historia clínica en Zeus: el paciente no fue atendido (caso 34858)
+              AND NOT (LEFT(LTRIM(sd.cod_servicio), 4) IN ('8902', '8903')
+                       AND NOT EXISTS (SELECT 1 FROM hcingres hc WHERE hc.con_estudio = sd.estudio))
             """,
             [inicio.isoformat(), fin.isoformat()],
         )
