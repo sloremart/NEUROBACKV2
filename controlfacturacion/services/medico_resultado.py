@@ -25,6 +25,8 @@ RENGLON_OTRO_MEDICO = re.compile(
     r'REMIT|SOLICIT|ORDENAD|ORDENA\b|TRATANTE|IMPRES|IMPRIM|TRANSCRI|REFIER|ENVIAD|ENVIA\b|USUARIO|REMISION|'
     r'INTERCONSULTA|DIRIGID|SE REMITE|REMITE A|CONTROL CON|VALORACION POR|CITA CON', re.IGNORECASE)
 MIN_TEXTO = 80          # menos caracteres = PDF escaneado (se lee la imagen)
+MAX_PAGINAS_TEXTO = 10  # páginas en las que se busca el nombre en el texto
+TIEMPO_IA = 90          # segundos máximos de espera a la IA (antes podía quedarse 10 min)
 MAX_PAGINAS_IA = 3      # primera y últimas páginas (encabezado y firma)
 
 PROMPT_MEDICO = (
@@ -97,7 +99,7 @@ def _nombres_por_ia(imagenes: list[str], candidatos: list[str] | None = None) ->
     contenido = [{"type": "text", "text": "Documento escaneado: ver imágenes adjuntas."}]
     contenido += [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img}", "detail": "high"}}
                   for img in imagenes]
-    respuesta = OpenAI(api_key=api_key).chat.completions.create(
+    respuesta = OpenAI(api_key=api_key, timeout=TIEMPO_IA, max_retries=1).chat.completions.create(
         model=modelo, temperature=0, max_tokens=300, response_format={"type": "json_object"},
         messages=[{"role": "system", "content": PROMPT_MEDICO + (
             PROMPT_CANDIDATOS.format(nombres='; '.join(candidatos)) if candidatos else '')},
@@ -124,33 +126,52 @@ def _png(imagen) -> str:
     return base64.b64encode(buffer.getvalue()).decode()
 
 
-def _paginas_firma(ruta: str, todas: bool = False) -> tuple[str, list[str]]:
+def _abrir_pdf(ruta: str):
+    import pypdfium2 as pdfium
+    return pdfium.PdfDocument(ruta)
+
+
+def _texto_paginas(pdf) -> str:
     """
-    (texto, imágenes) de la primera y las últimas páginas del PDF. La lectura general de RESULTADO solo da las
-    primeras páginas (2 imágenes, hasta la página 6) y la firma suele ir en la última.
-    todas=True: también la imagen de las páginas con texto, más la mitad inferior de la última ampliada (PDF de
-    texto con la firma y el sello pegados como imagen, casos 34827 y 36673).
+    Texto de las primeras MAX_PAGINAS_TEXTO páginas y de las de la firma, con pdfium (motor en C). pdfplumber
+    analiza cada trazo del PDF: un informe de EEG con los trazos dibujados tardaba 88 s y un núcleo al 100 %
+    (caso 36673); pdfium lo hace en una fracción de segundo.
     """
-    import pdfplumber
-    from gedocumental.services.ai_revision import MIN_CARACTERES_TEXTO
-    textos, imagenes = [], []
-    try:
-        with pdfplumber.open(ruta) as pdf:
-            paginas = indices_firma(len(pdf.pages))
-            for i in paginas:
-                pagina = pdf.pages[i]
-                texto = (pagina.extract_text() or '').strip()
-                if len(texto) >= MIN_CARACTERES_TEXTO:
-                    textos.append(texto)
-                if todas or len(texto) < MIN_CARACTERES_TEXTO:
-                    imagenes.append(_png(pagina.to_image(resolution=200).original))
-            if paginas and imagenes:
-                ultima = pdf.pages[paginas[-1]]
-                zona = (0, float(ultima.height) * (1 - FRACCION_FIRMA), float(ultima.width), float(ultima.height))
-                imagenes.append(_png(ultima.crop(zona).to_image(resolution=300).original))
-    except Exception as exc:
-        logger.warning('No se pudieron leer las páginas de firma de %s: %s', ruta, exc)
-    return '\n'.join(textos), imagenes
+    n = len(pdf)
+    textos = []
+    for i in sorted(set(range(min(n, MAX_PAGINAS_TEXTO))) | set(indices_firma(n))):
+        pagina = pdf[i]
+        try:
+            textpage = pagina.get_textpage()
+            textos.append((textpage.get_text_range() or '').strip())
+            textpage.close()
+        finally:
+            pagina.close()
+    return '\n'.join(t for t in textos if t)
+
+
+def _imagenes_firma(pdf) -> list[str]:
+    """
+    Primera y últimas páginas (encabezado y firma) más la mitad inferior de la última ampliada: la firma y el sello
+    suelen ir pegados como imagen (casos 34827, 36673, 34824).
+    """
+    paginas = indices_firma(len(pdf))
+    imagenes = []
+    for i in paginas:
+        pagina = pdf[i]
+        try:
+            imagenes.append(_png(pagina.render(scale=200 / 72).to_pil()))
+        finally:
+            pagina.close()
+    if paginas:
+        pagina = pdf[paginas[-1]]
+        try:
+            # crop = lo que se recorta (izquierda, abajo, derecha, arriba): se quita la parte de arriba
+            arriba = float(pagina.get_height()) * (1 - FRACCION_FIRMA)
+            imagenes.append(_png(pagina.render(scale=300 / 72, crop=(0, 0, 0, arriba)).to_pil()))
+        finally:
+            pagina.close()
+    return imagenes
 
 
 def _sin_titulo(nombre: str) -> str:
@@ -161,29 +182,27 @@ def _sin_titulo(nombre: str) -> str:
 
 def leer_medico(ruta: str, medicos: list[dict], activos: set | None = None) -> dict:
     """{'cod_medicos': {..}, 'nombres': '...', 'modo': 'texto'|'imagen'}. Lanza excepción si no se pudo leer."""
-    from gedocumental.services.ai_revision import _leer_documento
     if not os.path.exists(ruta):
         raise FileNotFoundError(f'No existe el archivo {ruta}')
-    texto, imagenes = _leer_documento(ruta, 'RESULTADO')
     if ruta.lower().endswith('.pdf'):
-        texto_firma, imagenes_firma = _paginas_firma(ruta)
-        texto = '\n'.join(t for t in (texto, texto_firma) if t)
-        if imagenes_firma:
-            imagenes = imagenes_firma
-    if len((texto or '').strip()) >= MIN_TEXTO:
-        cods = medicos_en_texto(texto, medicos)
-        if cods:
-            nombres = ', '.join(m['nombre'] for m in medicos if int(m['codigo']) in cods)
-            return {'cod_medicos': cods, 'nombres': nombres, 'modo': 'texto'}
-        if not imagenes and ruta.lower().endswith('.pdf'):
-            # El nombre no está en el texto: la firma y el sello van como imagen pegada (casos 34827, 36673)
-            imagenes = _paginas_firma(ruta, todas=True)[1]
-        if not imagenes:
-            return {'cod_medicos': set(), 'nombres': '', 'modo': 'texto'}
+        pdf = _abrir_pdf(ruta)
+        try:
+            texto = _texto_paginas(pdf)
+            cods = medicos_en_texto(texto, medicos) if len(texto.strip()) >= MIN_TEXTO else set()
+            if cods:
+                nombres = ', '.join(m['nombre'] for m in medicos if int(m['codigo']) in cods)
+                return {'cod_medicos': cods, 'nombres': nombres, 'modo': 'texto'}
+            # El nombre no está en el texto (escaneado, o firma y sello pegados como imagen): lo lee la IA
+            imagenes = _imagenes_firma(pdf)
+        finally:
+            pdf.close()
+    else:
+        from gedocumental.services.ai_revision import _leer_documento
+        texto, imagenes = _leer_documento(ruta, 'RESULTADO')   # foto o imagen subida
     if not imagenes:
+        if texto.strip():
+            return {'cod_medicos': set(), 'nombres': '', 'modo': 'texto'}
         raise ValueError('El documento no tiene texto ni imágenes legibles')
-    if len(imagenes) > MAX_PAGINAS_IA + 1:   # páginas + recorte de la firma
-        imagenes = [imagenes[0]] + imagenes[-MAX_PAGINAS_IA:]
     nombres = _nombres_por_ia(imagenes, _candidatos(medicos, activos))
     cods = {c for c in (h.asociar_medico(_sin_titulo(n), medicos, activos) for n in nombres) if c}
     return {'cod_medicos': cods, 'nombres': ', '.join(nombres), 'modo': 'imagen'}

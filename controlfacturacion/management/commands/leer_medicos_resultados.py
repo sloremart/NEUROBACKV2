@@ -7,6 +7,8 @@ Lee el médico que firma los RESULTADOS de las admisiones de un mes (auditoría 
     python manage.py leer_medicos_resultados --periodo 2026-11 --sin-medico   # relee los que quedaron sin médico
 """
 
+import os
+
 from django.core.management.base import BaseCommand
 
 from controlfacturacion.services import honorarios as h
@@ -24,6 +26,12 @@ class Command(BaseCommand):
                             help='Vuelve a leer solo los leídos en los que no se identificó el médico')
 
     def handle(self, *args, **o):
+        # Prioridad baja: convertir PDFs a imagen usa CPU; el servidor web y Zeus van primero
+        if hasattr(os, 'nice'):
+            try:
+                os.nice(10)
+            except OSError:
+                pass
         if o['admision']:
             estudios = set(o['admision'])
         else:
