@@ -87,12 +87,50 @@ def _nombres_por_ia(imagenes: list[str]) -> list[str]:
     return [str(n).strip() for n in nombres if str(n).strip()]
 
 
+def indices_firma(total: int, maximo: int = MAX_PAGINAS_IA) -> list[int]:
+    """Páginas (base 0) donde buscar quién firma: la primera (encabezado) y las últimas (firma)."""
+    if total <= 0:
+        return []
+    return sorted({0, *range(max(total - (maximo - 1), 0), total)})
+
+
+def _paginas_firma(ruta: str) -> tuple[str, list[str]]:
+    """
+    (texto, imágenes) de la primera y las últimas páginas del PDF. La lectura general de RESULTADO solo da las
+    primeras páginas (2 imágenes, hasta la página 6) y la firma suele ir en la última.
+    """
+    import base64
+    import io
+    import pdfplumber
+    from gedocumental.services.ai_revision import MIN_CARACTERES_TEXTO
+    textos, imagenes = [], []
+    try:
+        with pdfplumber.open(ruta) as pdf:
+            for i in indices_firma(len(pdf.pages)):
+                pagina = pdf.pages[i]
+                texto = (pagina.extract_text() or '').strip()
+                if len(texto) >= MIN_CARACTERES_TEXTO:
+                    textos.append(texto)
+                else:
+                    buffer = io.BytesIO()
+                    pagina.to_image(resolution=200).original.convert('RGB').save(buffer, format='PNG')
+                    imagenes.append(base64.b64encode(buffer.getvalue()).decode())
+    except Exception as exc:
+        logger.warning('No se pudieron leer las páginas de firma de %s: %s', ruta, exc)
+    return '\n'.join(textos), imagenes
+
+
 def leer_medico(ruta: str, medicos: list[dict], activos: set | None = None) -> dict:
     """{'cod_medicos': {..}, 'nombres': '...', 'modo': 'texto'|'imagen'}. Lanza excepción si no se pudo leer."""
     from gedocumental.services.ai_revision import _leer_documento
     if not os.path.exists(ruta):
         raise FileNotFoundError(f'No existe el archivo {ruta}')
     texto, imagenes = _leer_documento(ruta, 'RESULTADO')
+    if ruta.lower().endswith('.pdf'):
+        texto_firma, imagenes_firma = _paginas_firma(ruta)
+        texto = '\n'.join(t for t in (texto, texto_firma) if t)
+        if imagenes_firma:
+            imagenes = imagenes_firma
     if len((texto or '').strip()) >= MIN_TEXTO:
         cods = medicos_en_texto(texto, medicos)
         if cods:

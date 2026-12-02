@@ -359,6 +359,28 @@ class MedicoResultadoTests(SimpleTestCase):
         from controlfacturacion.services.medico_resultado import medicos_en_texto
         self.assertEqual(medicos_en_texto("DIANA SOPORTE PEREZ", self.MEDICOS), set())
 
+    def test_indices_firma_primera_y_ultimas(self):
+        from controlfacturacion.services.medico_resultado import indices_firma
+        self.assertEqual(indices_firma(0), [])
+        self.assertEqual(indices_firma(1), [0])
+        self.assertEqual(indices_firma(2), [0, 1])
+        self.assertEqual(indices_firma(3), [0, 1, 2])
+        self.assertEqual(indices_firma(8), [0, 6, 7])
+
+    def test_escaneado_largo_envia_la_ultima_pagina(self):
+        # PDF escaneado de 5 páginas: deben ir la 1, la 4 y la 5 (antes solo iban la 1 y la 2)
+        import os
+        import tempfile
+        from PIL import Image
+        from controlfacturacion.services.medico_resultado import _paginas_firma
+        paginas = [Image.new('RGB', (200, 260), (255, 255, 255)) for _ in range(5)]
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = os.path.join(carpeta, 'resultado.pdf')
+            paginas[0].save(ruta, save_all=True, append_images=paginas[1:])
+            texto, imagenes = _paginas_firma(ruta)
+        self.assertEqual(texto, '')
+        self.assertEqual(len(imagenes), 3)
+
     def test_sedacion_no_se_valida(self):
         self.assertFalse(h.valida_medico_resultado('998702', 'SEDACION'))
         self.assertFalse(h.valida_medico_resultado('123456', 'ANESTESIA GENERAL'))
