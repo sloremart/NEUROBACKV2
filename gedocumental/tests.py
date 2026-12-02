@@ -2973,3 +2973,22 @@ class SinMotivoPacienteTests(SimpleTestCase):
         from gedocumental.services.ai_revision import _sin_motivo_paciente
         d = "Paciente no corresponde: documento 'A B', admisión 'C D'."
         self.assertEqual(_sin_motivo_paciente(d), d)
+
+
+class CronMedicoResultadoTests(SimpleTestCase):
+    """El cron revisar_resultados lee el médico de los RESULTADOS cargados en la ventana (automático)."""
+
+    def test_lee_medicos_de_los_resultados_recientes(self):
+        from io import StringIO
+        from unittest import mock
+        from gedocumental.management.commands import revisar_resultados as cmd
+        qs = mock.MagicMock()
+        qs.values_list.return_value = [101, 101, 202]
+        with mock.patch.object(cmd.ArchivoFacturacion.objects, 'filter', return_value=qs) as filtro, \
+                mock.patch('controlfacturacion.services.medico_resultado.procesar',
+                           return_value={'archivos': 3, 'leidos': 2, 'errores': 0, 'sin_medico': 1}) as procesar:
+            comando = cmd.Command(stdout=StringIO())
+            comando._leer_medicos(7)
+        procesar.assert_called_once_with({101, 202})
+        self.assertEqual(filtro.call_args.kwargs['Tipo__iexact'], 'RESULTADO')
+        self.assertIn('2 leídos ahora', comando.stdout._out.getvalue())

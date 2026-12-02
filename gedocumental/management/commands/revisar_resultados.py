@@ -86,10 +86,21 @@ class Command(BaseCommand):
             # Ya NO se regeneran resultados: el 17/11/2026 la regeneración reemplazó ~100 resultados ya
             # auditados por Cuentas Médicas. Un RESULTADO cargado no se reemplaza automáticamente nunca.
             paso('procedimiento_cambiado', self._revisar_procedimiento_cambiado, o['limite'])
+            # Médico que firma cada RESULTADO (auditoría de honorarios): solo los que aún no se han leído
+            paso('medico_resultado', self._leer_medicos, o['dias'])
         paso('cerrar_anteriores_ia', self._cerrar_anteriores_ia)
         paso('registrar_faltantes', self._registrar_faltantes, o['ventana_faltantes'])
         paso('registrar_sin_autorizacion', self._registrar_sin_autorizacion, o['ventana_faltantes'])
         paso('registrar_datos_incompletos', self._registrar_datos_incompletos, o['ventana_faltantes'])
+
+    def _leer_medicos(self, dias):
+        from controlfacturacion.services import medico_resultado as mres
+        estudios = set(ArchivoFacturacion.objects.filter(
+            Tipo__iexact=TIPO, FechaCreacionArchivo__gte=datetime.now() - timedelta(days=dias),
+        ).values_list('Admision_id', flat=True))
+        c = mres.procesar(estudios)
+        self.stdout.write(f"Médico del resultado: {c['leidos']} leídos ahora, {c['sin_medico']} sin médico "
+                          f"identificado, {c['errores']} errores")
 
     @staticmethod
     def _desde(ventana):
