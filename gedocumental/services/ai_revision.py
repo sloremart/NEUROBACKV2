@@ -1401,7 +1401,7 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
                 logger.info("AUTORIZACION: 'CANTIDAD %s' transcritas coinciden con Zeus, se descarta '%s'",
                             sorted(numeros), resultado.get("descripcion"))
                 resultado.update(tipo="OK", descripcion="Documento correcto", ajuste_cantidad=True,
-                                 cantidad_anotada="; ".join(str(n) for n in sorted(_zeus_con_cantidad(datos_admision))))
+                                 cantidad_anotada="; ".join(str(n) for n in sorted({x for x in numeros if x > 1}))))
 
     # La autorización trae MÁS cantidad que la admisión y la ORDEN pide lo mismo que la admisión: el error es de
     # la autorización y la admisión está bien (caso 36734: autorización 883101 x2, orden y admisión x1)
