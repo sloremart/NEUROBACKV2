@@ -322,8 +322,8 @@ class EstadoResultadoTests(SimpleTestCase):
     MEDICOS = {7: {'nombre': 'MEDICO SIETE'}, 8: {'nombre': 'MEDICO OCHO'}}
 
     def _linea(self, **kw):
-        l = {'sis_deta_id': 1, 'tipo': 'SERVICIO', 'cod_medico': 7, 'cod_servicio': '883101',
-             'descripcion': 'RESONANCIA'}
+        l = {'sis_deta_id': 1, 'tipo': 'SERVICIO', 'cod_medico': 7, 'cod_servicio': '891402',
+             'descripcion': 'ELECTROENCEFALOGRAMA COMPUTARIZADO'}
         l.update(kw)
         return l
 
@@ -342,6 +342,9 @@ class EstadoResultadoTests(SimpleTestCase):
     def test_no_aplica(self):
         self.assertEqual(self._estado(self._linea(cod_servicio='998702', descripcion='SEDACION'), None), 'NO_APLICA')
         self.assertEqual(self._estado(self._linea(tipo='AGENDA'), None), 'NO_APLICA')
+        # Imágenes: se paga al radiólogo de Lumier, no se valida con el resultado (caso 37985)
+        self.assertEqual(self._estado(self._linea(cod_servicio='879520', descripcion='TOMOGRAFIA'), None), 'NO_APLICA')
+        self.assertEqual(self._estado(self._linea(cod_servicio='883101', descripcion='RESONANCIA'), None), 'NO_APLICA')
 
 
 class MedicoResultadoTests(SimpleTestCase):
