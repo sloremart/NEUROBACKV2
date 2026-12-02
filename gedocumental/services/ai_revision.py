@@ -2681,6 +2681,13 @@ def _autorizacion_de_mas(descripcion, datos_admision: dict, cantidades_autorizac
         zeus[c.split('-')[0]] = zeus.get(c.split('-')[0], 0) + n
     if not zeus:
         return False
+    # "documento '2' para EMG, admisión '2'; documento '8' para neuroconducción, admisión '1'" (caso 38747,
+    # Capital Salud con "CANTIDAD 8" al pie): los números de la descripción son los de las anotaciones; las
+    # cantidades guardadas pueden ser las de la tabla (1). Si en todos el documento trae lo mismo o más, no es error
+    pares_doc = [(int(d), int(a)) for d, a in re.findall(
+        r"documento\s*'(\d{1,3})'[^;']{0,60}?admisi[oó]n\s*'(\d{1,3})'", str(descripcion), re.IGNORECASE)]
+    if pares_doc:
+        return all(d >= a for d, a in pares_doc) and any(d > a for d, a in pares_doc)
     reclamados = [c for c in re.findall(r'\b(\d{6})\b', str(descripcion)) if c in zeus]
     autorizacion = _parsear_cantidades(cantidades_autorizacion)
     if autorizacion and any(c in autorizacion for c in (reclamados or zeus)):

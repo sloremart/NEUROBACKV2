@@ -3044,3 +3044,25 @@ class DocumentoSinGrupoInicialTests(SimpleTestCase):
         desc = ("Número de documento incorrecto: documento '325674', admisión 'CC 17325674' "
                 "(paciente PEDRO PABLO EJEMPLO PRUEBA).")
         self.assertEqual(evaluar_hallazgo('ORDEN', desc, self.ADM)[0], DESCARTADO)
+
+
+class AutorizacionDeMasDescripcionTests(SimpleTestCase):
+    """Caso 38747: Capital Salud, EMG "CANTIDAD 2" y neuroconducción "CANTIDAD 8"; la admisión factura 2 y 1."""
+    ADM = {'cups': ['930860 - ELECTROMIOGRAFIA EN CADA EXTREMIDAD (cant. 2)',
+                    '891509 - NEUROCONDUCCION (CADA NERVIO) (cant. 1)']}
+
+    def test_autoriza_mas_no_es_hallazgo(self):
+        from gedocumental.services.ai_revision import _autorizacion_de_mas
+        d = ("Cantidad autorizada no coincide: documento '2' para EMG, admisión '2'; documento '8' para "
+             "neuroconducción, admisión '1'.")
+        # Las cantidades guardadas son las de la tabla (1 y 1): vale la descripción (anotaciones)
+        self.assertTrue(_autorizacion_de_mas(d, self.ADM, '930860:1; 891509:1'))
+        self.assertTrue(_autorizacion_de_mas(d, self.ADM, ''))
+
+    def test_factura_mas_sigue_siendo_hallazgo(self):
+        from gedocumental.services.ai_revision import _autorizacion_de_mas
+        d = ("Cantidad autorizada no coincide: documento '1' para EMG, admisión '2'; documento '8' para "
+             "neuroconducción, admisión '1'.")
+        self.assertFalse(_autorizacion_de_mas(d, self.ADM, ''))
+        igual = "Cantidad autorizada no coincide: documento '2' para EMG, admisión '2'."
+        self.assertFalse(_autorizacion_de_mas(igual, self.ADM, ''))
