@@ -319,15 +319,22 @@ def construir(periodo: str) -> dict:
                 hallazgos_resultado.append(dict(base_res, clave=clave, tipo='MEDICO_RESULTADO',
                                                 medico_resultado=nombres_res, cod_medico_resultado=unico))
                 res = resoluciones.get(clave)
-                if res and res.decision == 'RESULTADO' and unico:
-                    l['medico_agenda'] = medicos.get(l['cod_medico'], {}).get('nombre', 'Sin médico')
+                # Quien firma el resultado es quien hizo el estudio: la línea pasa sola a su auditoría (regla
+                # 2026-12-01, igual que Lumier); solo con "Dejar a Zeus" o "Descartar" se queda donde estaba
+                if unico and (not res or res.decision == 'RESULTADO'):
+                    l.setdefault('medico_agenda', medicos.get(l['cod_medico'], {}).get('nombre', 'Sin médico'))
+                    l['reasignado_por'] = 'RESULTADO'
+                    l['medico_resultado'] = nombres_res
                     l['cod_medico'] = unico
+                    l['_resultado_reasignado'] = {'estado': 'OTRO', 'firma': nombres_res, 'clave': clave,
+                                                  'decision': 'RESULTADO', 'automatico': not res,
+                                                  'cod_medico_resultado': unico}
             elif not mr['cods'] and mr['sin_leer'] < mr['archivos']:
                 clave = f"RS:{sid}"
                 hallazgos_resultado.append(dict(base_res, clave=clave, tipo='RESULTADO_SIN_MEDICO',
                                                 medico_resultado='', cod_medico_resultado=None))
 
-        l['resultado'] = _estado_resultado(l, mr, medicos, resoluciones)
+        l['resultado'] = l.pop('_resultado_reasignado', None) or _estado_resultado(l, mr, medicos, resoluciones)
 
         l['por_horas'] = False
         if l['tipo'] == 'AGENDA':
@@ -401,7 +408,12 @@ def construir(periodo: str) -> dict:
                      nota='Se paga al radiólogo que leyó en Lumier')
     for x in hallazgos_resultado:
         r = resoluciones.get(x['clave'])
-        x.update(decision=r.decision if r else '', nota=r.nota if r else '', validado_por=r.usuario if r else '')
+        x.update(decision=r.decision if r else '', nota=r.nota if r else '', validado_por=r.usuario if r else '',
+                 automatico=False)
+        if not r and x['tipo'] == 'MEDICO_RESULTADO' and x['cod_medico_resultado']:
+            # Se pasó solo a la auditoría del médico que firma el resultado
+            x.update(decision='RESULTADO', automatico=True, validado_por='Automático',
+                     nota=f"Agendado a {x['medico_pagado']}; el resultado lo firma {x['medico_resultado']}")
     estudios_servicio = {l['estudio'] for l in lineas if l['tipo'] == 'SERVICIO'}
     return {'lineas': lineas, 'medicos': medicos, 'hallazgos': hallazgos, 'lumier_cargado': lumier_cargado,
             'lumier_estudios': len(estudios), 'valor_hora': valor_hora, 'hallazgos_resultado': hallazgos_resultado,
@@ -437,6 +449,7 @@ def _linea_json(l: dict) -> dict:
         'lumier': l['lumier'], 'tipo': l['tipo'], 'por_horas': l['por_horas'], 'bloques': l.get('bloques'),
         'valor_glosa': _num(l['valor_glosa']), 'valor_glosado': _num(l['valor_glosado']),
         'medico_agenda': l.get('medico_agenda', ''), 'categoria': l.get('categoria', 'PROCEDIMIENTOS'),
+        'reasignado_por': l.get('reasignado_por', ''), 'medico_resultado': l.get('medico_resultado', ''),
         'resultado': l.get('resultado') or {'estado': 'NO_APLICA'},
     }
 
