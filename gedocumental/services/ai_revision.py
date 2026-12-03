@@ -3081,6 +3081,8 @@ def analizar_documento(ruta_absoluta: str, tipo_documento: str, datos_admision: 
     firma = _detectar_firma_pdf(ruta_absoluta) if _es_comprobante(tipo_documento) else None
     # Firma ya detectada por el sistema: el comprobante digital va solo como texto (sin imagen)
     texto, imagenes = _leer_documento(ruta_absoluta, tipo_documento, ver_firma=firma is not True)
+    # Hoja escaneada de lado: la IA lee mal el nombre ('ERANO PERANO' por 'CRISTIAN PONARE', caso 39229)
+    imagenes = _enderezar(imagenes)
     if (tipo_documento or '').upper() == 'RESULTADO' and texto:
         texto = _quitar_secciones_ordenes(texto)
     if not texto and not imagenes:
@@ -3162,6 +3164,82 @@ def _mitades(imagen_b64: str, solape: float = 0.08) -> list[str]:
     except Exception as exc:
         logger.warning("No se pudo partir la imagen: %s", exc)
         return []
+
+
+PROMPT_GIRO = (
+    "Te muestro la misma hoja escaneada en 3 posiciones (imagen 1, 2 y 3). ¿En cuál se lee el texto DERECHO "
+    "(renglones horizontales, de izquierda a derecha, no al revés)? Responde en JSON: {\"derecha\": 1 | 2 | 3}"
+)
+
+
+def _girada_de_lado(imagen_b64: str) -> bool:
+    """
+    True si la hoja parece girada 90°: los renglones de texto van en vertical. En una hoja derecha el perfil de las
+    FILAS (proporción de tinta por fila) cambia mucho más que el de las columnas, por los renglones y los espacios
+    entre ellos; girada es al revés (caso 39229: filas 0.22, columnas 0.44; comprobante derecho: 0.27 / 0.17).
+    """
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(io.BytesIO(base64.b64decode(imagen_b64))) as img:
+            g = ImageOps.grayscale(img)
+            g.thumbnail((800, 800))
+            tinta = g.point(lambda v: 255 if v < 140 else 0)
+            filas = list(tinta.resize((1, tinta.height), Image.BOX).getdata())
+            columnas = list(tinta.resize((tinta.width, 1), Image.BOX).getdata())
+
+        def variacion(perfil):
+            return sum(abs(perfil[i + 1] - perfil[i]) for i in range(len(perfil) - 1)) / max(1, sum(perfil))
+        f, c = variacion(filas), variacion(columnas)
+        return f > 0 and c > f * 1.4
+    except Exception as exc:
+        logger.warning("No se pudo revisar la orientación de la hoja: %s", exc)
+        return False
+
+
+def _girar(imagen_b64: str, grados: int) -> str:
+    """La imagen girada (grados en sentido contrario a las manecillas del reloj)."""
+    from PIL import Image
+    with Image.open(io.BytesIO(base64.b64decode(imagen_b64))) as img:
+        buffer = io.BytesIO()
+        img.rotate(grados, expand=True).save(buffer, format='PNG')
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
+def _enderezar(imagenes: list[str]) -> list[str]:
+    """
+    Endereza las hojas escaneadas de lado. Las que parecen giradas se muestran a gpt-4o (baja resolución, ~85
+    tokens por imagen) derecha y giradas a cada lado, y se toma la posición en que se lee derecho.
+    """
+    if not imagenes or not any(_girada_de_lado(img) for img in imagenes):
+        return imagenes
+    from openai import OpenAI
+    api_key = getattr(settings, 'OPENAI_API_KEY', '') or os.environ.get('OPENAI_API_KEY', '')
+    modelo = getattr(settings, 'OPENAI_MODEL_FIRMA', '') or os.environ.get('OPENAI_MODEL_FIRMA', '') or MODELO_FIRMA
+    salida = []
+    for img in imagenes:
+        if not _girada_de_lado(img):
+            salida.append(img)
+            continue
+        try:
+            opciones = [img, _girar(img, 90), _girar(img, 270)]
+            contenido = [{"type": "text", "text": "Imágenes 1, 2 y 3 en orden."}]
+            contenido += [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{o}", "detail": "low"}}
+                          for o in opciones]
+            respuesta = OpenAI(api_key=api_key).chat.completions.create(
+                model=modelo,
+                messages=[{"role": "system", "content": PROMPT_GIRO}, {"role": "user", "content": contenido}],
+                response_format={"type": "json_object"},
+                max_tokens=15,
+                temperature=0,
+                timeout=60,
+            )
+            n = int(json.loads(respuesta.choices[0].message.content).get("derecha") or 1)
+            logger.info("Hoja escaneada de lado: se usa la posición %s (1 = sin girar)", n)
+            salida.append(opciones[n - 1] if 1 <= n <= 3 else img)
+        except Exception as exc:
+            logger.warning("No se pudo enderezar la hoja: %s", exc)
+            salida.append(img)
+    return salida
 
 
 PROMPT_FIRMA = (

@@ -3165,3 +3165,54 @@ class FirmaComprobanteEscaneadoTests(SimpleTestCase):
         r, releer = self._analizar(True, respuesta=otro)
         self.assertEqual(r['tipo'], 'SOPORTES')
         releer.assert_not_called()
+
+
+class HojaGiradaTests(SimpleTestCase):
+    """Caso 39229: orden escaneada de lado; la IA leyó mal el nombre. Se endereza antes de revisar."""
+
+    @staticmethod
+    def _hoja(girada=False):
+        import base64
+        import io
+        from PIL import Image, ImageDraw
+        img = Image.new('RGB', (850, 1100), 'white')
+        d = ImageDraw.Draw(img)
+        import random
+        azar = random.Random(7)
+        for y in range(80, 1000, 30):          # renglones de "texto": letras de ancho variable, no en cuadrícula
+            x = 60 + azar.randint(0, 20)
+            while x < 780:
+                ancho = azar.randint(4, 11)
+                d.rectangle((x, y, x + ancho, y + 10), fill='black')
+                x += ancho + azar.randint(2, 9) + (azar.random() < 0.15) * 10
+        if girada:
+            img = img.rotate(90, expand=True)
+        buffer = io.BytesIO()
+        img.save(buffer, format='PNG')
+        return base64.b64encode(buffer.getvalue()).decode()
+
+    def test_detecta_hoja_de_lado(self):
+        from gedocumental.services.ai_revision import _girada_de_lado
+        self.assertFalse(_girada_de_lado(self._hoja()))
+        self.assertTrue(_girada_de_lado(self._hoja(girada=True)))
+        self.assertFalse(_girada_de_lado('no es imagen'))
+
+    def test_enderezar_usa_la_posicion_que_dice_la_ia(self):
+        from gedocumental.services import ai_revision
+        respuesta = mock.Mock()
+        respuesta.choices = [mock.Mock(message=mock.Mock(content='{"derecha": 3}'))]
+        cliente = mock.Mock()
+        cliente.chat.completions.create.return_value = respuesta
+        derecha, girada = self._hoja(), self._hoja(girada=True)
+        with mock.patch('openai.OpenAI', return_value=cliente):
+            salida = ai_revision._enderezar([derecha, girada])
+        self.assertEqual(salida[0], derecha)
+        self.assertFalse(ai_revision._girada_de_lado(salida[1]))
+        cliente.chat.completions.create.assert_called_once()
+
+    def test_hojas_derechas_no_llaman_a_la_ia(self):
+        from gedocumental.services import ai_revision
+        with mock.patch('openai.OpenAI') as cliente:
+            hojas = [self._hoja()]
+            self.assertEqual(ai_revision._enderezar(hojas), hojas)
+        cliente.assert_not_called()
