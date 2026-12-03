@@ -50,8 +50,9 @@ class BotColsanitas(BaseEPSBot):
         
         base_hub = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         user_data_dir = os.path.join(base_hub, "data", ".session_colsanitas")
+        storage_state_path = os.path.join(base_hub, "data", "colsanitas_state.json")
         os.makedirs(user_data_dir, exist_ok=True)
-        
+
         async with async_playwright() as p:
             context = None
             page = None
@@ -71,11 +72,20 @@ class BotColsanitas(BaseEPSBot):
                 }
                 if os.name == 'nt':
                     launch_kwargs["channel"] = "chrome"
-                
-                context = await p.chromium.launch_persistent_context(
-                    user_data_dir,
-                    **launch_kwargs
-                )
+
+                # Preferir storage_state JSON (portable, renovable desde Windows)
+                if os.path.exists(storage_state_path):
+                    browser = await p.chromium.launch(**{k: v for k, v in launch_kwargs.items() if k not in ("no_viewport", "user_agent")})
+                    context = await browser.new_context(
+                        storage_state=storage_state_path,
+                        user_agent=real_ua,
+                        no_viewport=True
+                    )
+                else:
+                    context = await p.chromium.launch_persistent_context(
+                        user_data_dir,
+                        **launch_kwargs
+                    )
                 
                 page = context.pages[0] if context.pages else await context.new_page()
                 await self.stealth.apply_stealth_async(page)
@@ -101,7 +111,7 @@ class BotColsanitas(BaseEPSBot):
                     else:
                         resultado["status"] = "BLOQUEO_WAF_RADWARE"
                         resultado["estado_eps"] = "CAPTCHA_DETECTADO"
-                        resultado["mensaje"] = "El portal de EPS Sanitas / Colsanitas activó el escudo antibot (Radware CAPTCHA 'ANOMALY DETECTED'). Ejecute 'Desbloquear_Sanitas.bat' en el Escritorio para resolver el CAPTCHA."
+                        resultado["mensaje"] = "El portal de EPS Sanitas / Colsanitas activó el escudo antibot (Radware). Renueve la sesión: ejecute 'Exportar_Cookies_Colsanitas.py' en Windows y suba el JSON resultante al servidor."
                         await page.screenshot(path=evidencia_path, full_page=True)
                         return resultado
                 
@@ -125,10 +135,10 @@ class BotColsanitas(BaseEPSBot):
                 if "Radware" in page_title or "ANOMALY DETECTED" in page_text:
                     resultado["status"] = "BLOQUEO_WAF_RADWARE"
                     resultado["estado_eps"] = "CAPTCHA_DETECTADO"
-                    resultado["mensaje"] = "El portal de EPS Sanitas activó el escudo antibot (Radware CAPTCHA). Ejecute 'Desbloquear_Sanitas.bat' en el Escritorio para renovar la sesión."
+                    resultado["mensaje"] = "El validador de EPS Sanitas activó el escudo antibot (Radware). Renueve la sesión: ejecute 'Exportar_Cookies_Colsanitas.py' en Windows y suba el JSON resultante al servidor."
                     await page.screenshot(path=evidencia_path, full_page=True)
                     return resultado
-                    
+
                 # 2. Seleccionar tipo de consulta por Documento (TDC)
                 await page.evaluate("""() => {
                     const radio = document.getElementById('formaVDGeneral:radioTipoConsultaTipoDoc:0');

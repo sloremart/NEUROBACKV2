@@ -932,6 +932,23 @@ def api_deploy_sh():
     return resp
 
 
+@app.route('/api/subir_sesion_colsanitas', methods=['POST'])
+def api_subir_sesion_colsanitas():
+    """Recibe el storage_state JSON de Colsanitas exportado desde Windows y lo guarda."""
+    try:
+        data = request.get_json(force=True) or {}
+        if not data.get("cookies") and not data.get("origins"):
+            return jsonify({"ok": False, "error": "JSON de sesión inválido (falta cookies u origins)"}), 400
+        state_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "colsanitas_state.json")
+        os.makedirs(os.path.dirname(state_path), exist_ok=True)
+        with open(state_path, "w", encoding="utf-8") as f:
+            import json as _json
+            _json.dump(data, f, ensure_ascii=False, indent=2)
+        return jsonify({"ok": True, "guardado_en": state_path})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 if __name__ == '__main__':
     puerto = int(os.getenv("PORT_DASHBOARD", "5000"))
     app.run(host='0.0.0.0', port=puerto, debug=False, threaded=True)
