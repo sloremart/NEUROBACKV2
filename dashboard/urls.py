@@ -11,6 +11,7 @@ from dashboard.view import (
     CargaAutorizacionesView,
     DashboardFacturacionRegularDetalladaView,
 )
+from dashboard.cartera import EstadoCarteraView
 
 
 urlpatterns = [
@@ -28,4 +29,5 @@ urlpatterns = [
     path('facturacion-admisiones/', DashboardAdmisionesVsFacturacionView.as_view(),     name='facturacion-admisiones'),
     path('carga-autorizaciones/',           CargaAutorizacionesView.as_view(),                          name='carga-autorizaciones'),
     path('facturacion-regular-detallada/', DashboardFacturacionRegularDetalladaView.as_view(),         name='facturacion-regular-detallada'),
+    path('estado-cartera/',                 EstadoCarteraView.as_view(),                                name='estado-cartera'),
 ]
