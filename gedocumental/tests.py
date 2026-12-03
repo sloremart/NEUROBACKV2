@@ -3216,3 +3216,34 @@ class HojaGiradaTests(SimpleTestCase):
             hojas = [self._hoja()]
             self.assertEqual(ai_revision._enderezar(hojas), hojas)
         cliente.assert_not_called()
+
+
+class OcrDudosoTests(SimpleTestCase):
+    """Caso 39229: escaneo con capa de OCR mal hecha (hoja de lado): con hallazgo de nombre se revisa la imagen."""
+
+    NOMBRE = {"tipo": "INFORMACION", "tokens": [10, 1], "llamadas": 1, "paciente_coincide": "NOMBRE_MAL_ESCRITO",
+              "descripcion": "Nombre del usuario incorrecto: documento 'ERANO PERANO FICTICIO', "
+                             "admisión 'CARLOS PRUEBA FICTICIO'."}
+    OK = {"tipo": "OK", "descripcion": "Documento correcto", "tokens": [20, 2], "llamadas": 1}
+
+    def _analizar(self, escaneado):
+        from gedocumental.services import ai_revision
+        with mock.patch.object(ai_revision, '_leer_documento', return_value=('texto OCR ' * 20, [])), \
+                mock.patch.object(ai_revision, '_leer_pdf', return_value=('texto OCR ' * 20, ['img'])), \
+                mock.patch.object(ai_revision, '_pdf_escaneado', return_value=escaneado), \
+                mock.patch.object(ai_revision, '_enderezar', side_effect=lambda imgs: imgs), \
+                mock.patch.object(ai_revision, '_llamar_openai',
+                                  side_effect=[dict(self.NOMBRE), dict(self.OK)]) as llamar:
+            r = ai_revision.analizar_documento('/x/39229O.pdf', 'ORDEN', {'paciente': 'CARLOS PRUEBA FICTICIO'})
+        return r, llamar
+
+    def test_escaneo_se_revisa_con_la_imagen_sin_el_texto(self):
+        r, llamar = self._analizar(True)
+        self.assertEqual(r['tipo'], 'OK')
+        self.assertEqual(r['modo'], 'imagen')
+        self.assertEqual(llamar.call_args_list[1].args[0], '')
+
+    def test_pdf_digital_mantiene_el_hallazgo(self):
+        r, llamar = self._analizar(False)
+        self.assertEqual(r['tipo'], 'INFORMACION')
+        self.assertEqual(llamar.call_count, 1)

@@ -3091,15 +3091,24 @@ def analizar_documento(ruta_absoluta: str, tipo_documento: str, datos_admision: 
     resultado = _llamar_openai(texto, imagenes, tipo_documento, datos_admision, firma_detectada=firma)
     # Escaneo con capa de texto (OCR del escáner) incompleta: el texto no trae el nombre ni el documento del
     # paciente, pero la imagen sí (caso 11999, orden de Sanitas). Antes de dar el hallazgo se revisa la imagen.
-    if (not imagenes and texto and ruta_absoluta.lower().endswith('.pdf')
-            and str(resultado.get("descripcion") or '').startswith(
-                "Paciente no corresponde: el documento no contiene")):
+    descripcion = str(resultado.get("descripcion") or '')
+    sin_datos = descripcion.startswith("Paciente no corresponde: el documento no contiene")
+    # Escaneo con OCR del escáner MAL hecho (hoja de lado, caso 39229: el texto dice 'ERANO PERANO PONARE'): con un
+    # hallazgo de nombre se revisa la IMAGEN (enderezada) sin ese texto, que no es confiable
+    ocr_dudoso = (not sin_datos and descripcion.startswith(("Nombre del usuario incorrecto",
+                                                             "Paciente no corresponde: documento"))
+                  and ruta_absoluta.lower().endswith('.pdf') and _pdf_escaneado(ruta_absoluta))
+    if (not imagenes and texto and ruta_absoluta.lower().endswith('.pdf') and (sin_datos or ocr_dudoso)):
         tipo = (tipo_documento or '').upper()
         _, imagenes = _leer_pdf(ruta_absoluta, siempre_imagen=True,
                                 max_imagenes=MAX_PAGINAS_IMAGEN_POR_TIPO.get(tipo, MAX_PAGINAS_IMAGEN))
+        imagenes = _enderezar(imagenes)
         if imagenes:
-            logger.info("Texto sin datos del paciente: se repite la revisión con la imagen (%s)", ruta_absoluta)
+            logger.info("%s: se repite la revisión con la imagen (%s)",
+                        "OCR del escáner dudoso" if ocr_dudoso else "Texto sin datos del paciente", ruta_absoluta)
             primera = resultado
+            if ocr_dudoso:
+                texto = ''
             resultado = _llamar_openai(texto, imagenes, tipo_documento, datos_admision, firma_detectada=firma)
             resultado["tokens"] = [a + b for a, b in zip(primera["tokens"], resultado["tokens"])]
             resultado["llamadas"] = primera.get("llamadas", 1) + resultado.get("llamadas", 1)
@@ -3170,6 +3179,20 @@ PROMPT_GIRO = (
     "Te muestro la misma hoja escaneada en 3 posiciones (imagen 1, 2 y 3). ¿En cuál se lee el texto DERECHO "
     "(renglones horizontales, de izquierda a derecha, no al revés)? Responde en JSON: {\"derecha\": 1 | 2 | 3}"
 )
+
+
+def _pdf_escaneado(ruta_absoluta: str) -> bool:
+    """True si alguna de las primeras páginas del PDF es una imagen de casi toda la hoja (escaneo con capa de OCR)."""
+    try:
+        import pdfplumber
+        with pdfplumber.open(ruta_absoluta) as pdf:
+            for pagina in pdf.pages[:3]:
+                area = float(pagina.width * pagina.height) or 1.0
+                if any((i['x1'] - i['x0']) * (i['bottom'] - i['top']) >= area * 0.6 for i in pagina.images):
+                    return True
+    except Exception as exc:
+        logger.warning("No se pudo revisar si %s es escaneado: %s", ruta_absoluta, exc)
+    return False
 
 
 def _girada_de_lado(imagen_b64: str) -> bool:
