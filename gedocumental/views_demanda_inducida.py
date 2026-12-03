@@ -127,6 +127,74 @@ def detectar_eps_bot(nombre_entidad: str) -> str | None:
     return None
 
 
+
+_CUPS_CITA_SQL = """
+    SELECT id_cita,
+        CASE WHEN CHARINDEX('-', LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR)))) > 0
+             THEN LEFT(LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR))),
+                       CHARINDEX('-', LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR)))) - 1)
+             ELSE LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR)))
+        END AS cups_norm
+    FROM citas_procedimientos
+    UNION ALL
+    SELECT IdCita AS id_cita, LTRIM(RTRIM(CodProcedimiento)) AS cups_norm
+    FROM citas_procedimientos_asuntos
+"""
+
+# SQL Server admite máximo 2100 parámetros por consulta: los documentos se consultan por bloques.
+_BLOQUE_DOCS = 1000
+
+
+def _cruzar_citas(data: list) -> list:
+    """
+    Cruza las órdenes con la agenda de ZeusSalud por documento + CUPS (sin el sufijo '-N').
+    - Cita pasada no cancelada → la orden ya se atendió: se quita del listado.
+    - Cita de hoy en adelante no cancelada → TieneCita=True y FechaCita='YYYY-MM-DD HH:MM' (la más próxima).
+    Si la consulta falla se registra el error y se devuelven los datos sin el cruce.
+    """
+    docs = sorted({str(item["Documento"] or "").replace(" ", "") for item in data if item["Documento"]})
+    if not docs:
+        return data
+    atendidas, proximas = set(), {}
+    try:
+        with connections['zeussalud'].cursor() as cur:
+            for i in range(0, len(docs), _BLOQUE_DOCS):
+                bloque = docs[i:i + _BLOQUE_DOCS]
+                cur.execute(f"""
+                    SELECT LTRIM(RTRIM(p.num_id)), cp.cups_norm,
+                           CONVERT(varchar(10), c.fecha, 23),
+                           LTRIM(RTRIM(ISNULL(c.hora, ''))),
+                           CASE WHEN CONVERT(date, c.fecha) < CONVERT(date, GETDATE()) THEN 1 ELSE 0 END
+                    FROM citas c
+                    JOIN sis_paci p ON p.autoid = c.autoid
+                    JOIN ({_CUPS_CITA_SQL}) cp ON cp.id_cita = c.id
+                    WHERE LTRIM(RTRIM(p.num_id)) IN ({", ".join(["%s"] * len(bloque))})
+                      AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
+                """, bloque)
+                for doc, cups, fecha, hora, pasada in cur.fetchall():
+                    clave = (str(doc or "").strip(), str(cups or "").strip())
+                    if pasada:
+                        atendidas.add(clave)
+                        continue
+                    cuando = f"{fecha} {hora}".strip()
+                    if clave not in proximas or cuando < proximas[clave]:
+                        proximas[clave] = cuando
+    except Exception as e:
+        print(f"[demanda_inducida] No se pudo cruzar con las citas de ZeusSalud: {e}", flush=True)
+        return data
+
+    resultado = []
+    for item in data:
+        clave = (str(item["Documento"] or "").replace(" ", ""), str(item["Cups"] or "").strip())
+        if clave in atendidas:
+            continue  # ya fue atendida → no mostrar
+        if clave in proximas:
+            item["TieneCita"] = True
+            item["FechaCita"] = proximas[clave]
+        resultado.append(item)
+    return resultado
+
+
 @require_GET
 def demanda_inducida_view(request):
     """Proxy al servicio standalone de demanda inducida (appdemandainducida)."""
@@ -215,77 +283,10 @@ def demanda_inducida_view(request):
     except Exception:
         pass
 
-    # Enriquecer con citas de ZeusSalud:
-    # - Excluir pacientes cuya cita ya fue atendida (fecha pasada, no cancelada)
-    # - Marcar TieneCita=True para citas futuras pendientes
-    try:
-        doc_list_citas = list({str(item["Documento"] or "").replace(" ", "") for item in data if item["Documento"]})
-        if doc_list_citas:
-            placeholders_c = ", ".join(["%s"] * len(doc_list_citas))
-            cups_subquery = """
-                SELECT id_cita,
-                    CASE WHEN CHARINDEX('-', LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR)))) > 0
-                         THEN LEFT(LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR))),
-                                   CHARINDEX('-', LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR)))) - 1)
-                         ELSE LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR)))
-                    END AS cups_norm
-                FROM citas_procedimientos
-                UNION ALL
-                SELECT IdCita AS id_cita,
-                    LTRIM(RTRIM(CodProcedimiento)) AS cups_norm
-                FROM citas_procedimientos_asuntos
-            """
-            with connections['zeussalud'].cursor() as cur_c:
-                # 1) Citas ya atendidas (fecha pasada, no canceladas) → excluir del listado
-                cur_c.execute(f"""
-                    SELECT DISTINCT
-                        LTRIM(RTRIM(p.num_id)) AS doc_num,
-                        cups_norm              AS cups
-                    FROM citas c
-                    JOIN sis_paci p ON p.autoid = c.autoid
-                    JOIN ({cups_subquery}) cp ON cp.id_cita = c.id
-                    WHERE LTRIM(RTRIM(p.num_id)) IN ({placeholders_c})
-                      AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
-                      AND CONVERT(date, c.fecha) < CONVERT(date, GETDATE())
-                """, doc_list_citas)
-                atendidas_set = {
-                    (str(r[0] or "").strip(), str(r[1] or "").strip())
-                    for r in cur_c.fetchall()
-                }
-
-                # 2) Citas futuras → marcar TieneCita con fecha
-                cur_c.execute(f"""
-                    SELECT
-                        LTRIM(RTRIM(p.num_id))  AS doc_num,
-                        cups_norm               AS cups,
-                        CONVERT(varchar, MIN(c.fecha), 23) AS proxima_cita
-                    FROM citas c
-                    JOIN sis_paci p ON p.autoid = c.autoid
-                    JOIN ({cups_subquery}) cp ON cp.id_cita = c.id
-                    WHERE LTRIM(RTRIM(p.num_id)) IN ({placeholders_c})
-                      AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
-                      AND CONVERT(date, c.fecha) >= CONVERT(date, GETDATE())
-                    GROUP BY LTRIM(RTRIM(p.num_id)), cups_norm
-                """, doc_list_citas)
-                citas_map = {
-                    (str(r[0] or "").strip(), str(r[1] or "").strip()): str(r[2] or "").strip()
-                    for r in cur_c.fetchall()
-                }
-
-            data_filtrada = []
-            for item in data:
-                doc  = str(item["Documento"] or "").replace(" ", "")
-                cups = str(item["Cups"] or "").strip()
-                if (doc, cups) in atendidas_set:
-                    continue  # ya fue atendida → no mostrar
-                fecha_c = citas_map.get((doc, cups))
-                if fecha_c:
-                    item["TieneCita"] = True
-                    item["FechaCita"] = fecha_c
-                data_filtrada.append(item)
-            data = data_filtrada
-    except Exception:
-        pass  # Si falla la consulta de citas, devolver los datos sin ese filtro
+    # Enriquecer con citas de ZeusSalud (mismo documento y CUPS):
+    # - Excluir órdenes cuya cita ya fue atendida (fecha pasada, no cancelada)
+    # - Marcar TieneCita con la fecha y hora de la próxima cita pendiente
+    data = _cruzar_citas(data)
 
     return JsonResponse({"data": data})
 
@@ -452,76 +453,8 @@ def _demanda_inducida_view_legacy(request):
         except Exception:
             pass  # Si falla el enriquecimiento, devolver datos sin validación
 
-        # Enriquecer con citas agendadas desde ZeusSalud (mismos CUPS, fecha >= hoy)
-        try:
-            doc_list_citas = list({str(item["Documento"] or "").replace(" ", "") for item in data if item["Documento"]})
-            if doc_list_citas:
-                placeholders_c = ", ".join(["%s"] * len(doc_list_citas))
-                cups_subquery = """
-                    SELECT id_cita,
-                        CASE WHEN CHARINDEX('-', LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR)))) > 0
-                             THEN LEFT(LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR))),
-                                       CHARINDEX('-', LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR)))) - 1)
-                             ELSE LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR)))
-                        END AS cups_norm
-                    FROM citas_procedimientos
-                    UNION ALL
-                    SELECT IdCita AS id_cita,
-                        LTRIM(RTRIM(CodProcedimiento)) AS cups_norm
-                    FROM citas_procedimientos_asuntos
-                """
-                with connections['zeussalud'].cursor() as cur_c:
-                    # 1) Citas ya atendidas (fecha pasada, no canceladas) → excluir del listado
-                    cur_c.execute(f"""
-                        SELECT DISTINCT
-                            LTRIM(RTRIM(p.num_id)) AS doc_num,
-                            cups_norm              AS cups
-                        FROM citas c
-                        JOIN sis_paci p ON p.autoid = c.autoid
-                        JOIN ({cups_subquery}) cp ON cp.id_cita = c.id
-                        WHERE LTRIM(RTRIM(p.num_id)) IN ({placeholders_c})
-                          AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
-                          AND CONVERT(date, c.fecha) < CONVERT(date, GETDATE())
-                    """, doc_list_citas)
-                    atendidas_set = {
-                        (str(r[0] or "").strip(), str(r[1] or "").strip())
-                        for r in cur_c.fetchall()
-                    }
-
-                    # 2) Citas futuras → marcar TieneCita con fecha
-                    cur_c.execute(f"""
-                        SELECT
-                            LTRIM(RTRIM(p.num_id))  AS doc_num,
-                            cups_norm               AS cups,
-                            CONVERT(varchar, MIN(c.fecha), 23) AS proxima_cita
-                        FROM citas c
-                        JOIN sis_paci p ON p.autoid = c.autoid
-                        JOIN ({cups_subquery}) cp ON cp.id_cita = c.id
-                        WHERE LTRIM(RTRIM(p.num_id)) IN ({placeholders_c})
-                          AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
-                          AND CONVERT(date, c.fecha) >= CONVERT(date, GETDATE())
-                        GROUP BY LTRIM(RTRIM(p.num_id)), cups_norm
-                    """, doc_list_citas)
-                    citas_map = {
-                        (str(r[0] or "").strip(), str(r[1] or "").strip()): str(r[2] or "").strip()
-                        for r in cur_c.fetchall()
-                    }
-
-                # Excluir ya atendidas y marcar próximas citas
-                data_filtrada = []
-                for item in data:
-                    doc  = str(item["Documento"] or "").replace(" ", "")
-                    cups = str(item["Cups"] or "").strip()
-                    if (doc, cups) in atendidas_set:
-                        continue  # ya fue atendida → no mostrar
-                    fecha_c = citas_map.get((doc, cups))
-                    if fecha_c:
-                        item["TieneCita"] = True
-                        item["FechaCita"] = fecha_c
-                    data_filtrada.append(item)
-                data = data_filtrada
-        except Exception:
-            pass  # Si falla la consulta de citas, devolver sin ese dato
+        # Enriquecer con citas de ZeusSalud (mismo documento y CUPS)
+        data = _cruzar_citas(data)
 
         return JsonResponse({"data": data})
 
