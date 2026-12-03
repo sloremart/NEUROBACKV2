@@ -35,6 +35,7 @@ from rest_framework.permissions import IsAuthenticated
 from gedocumental.services.ai_revision import _reparar_texto
 from .models import AuditoriaCierre, AuditoriaLinea, LumierEstudio, ResolucionLumier, TarifaHonorario
 from .services import honorarios as h
+from .services import cantidad_resultado as cres
 from .services import medico_resultado as mres
 
 PLANTILLAS = os.path.join(os.path.dirname(__file__), 'plantillas')
@@ -271,6 +272,9 @@ def construir(periodo: str) -> dict:
         sis_deta_id__in=[l['sis_deta_id'] for l in lineas])} if lineas else {}
     # Médico que firma los RESULTADOS de cada admisión (leído con leer_medicos_resultados / botón de la pestaña)
     res_medico = mres.medicos_por_estudio({l['estudio'] for l in lineas if l['tipo'] == 'SERVICIO'})
+    # Electrodiagnóstico: nervios / extremidades que trae el resultado (se paga por unidad)
+    cant_res = cres.por_estudio({l['estudio'] for l in lineas
+                                 if l['tipo'] == 'SERVICIO' and cres.es_electro(l['cod_servicio'])})
 
     hallazgos, hallazgos_resultado = [], []
     for l in lineas:
@@ -344,6 +348,12 @@ def construir(periodo: str) -> dict:
                                                 medico_resultado='', cod_medico_resultado=None))
 
         l['resultado'] = l.pop('_resultado_reasignado', None) or _estado_resultado(l, mr, medicos, resoluciones)
+        n_res = cres.faltante(l['cod_servicio'], l['cantidad'], cant_res.get(l['estudio']))             if l['tipo'] == 'SERVICIO' else None
+        if n_res is not None:
+            alertas.append(f"El resultado trae {n_res} {cres.unidad(l['cod_servicio'])}; facturado {int(l['cantidad'])}")
+            l['resultado'] = dict(l['resultado'], cantidad_resultado=n_res)
+        elif l['tipo'] == 'SERVICIO' and mr and cres.es_electro(l['cod_servicio']) and l['estudio'] not in cant_res:
+            l['resultado'] = dict(l['resultado'], cantidad_sin_leer=True)   # falta contar nervios / extremidades
 
         l['por_horas'] = False
         if l['tipo'] == 'AGENDA':
@@ -1129,6 +1139,9 @@ CATEGORIAS_ERROR_RESULTADO = (
                 r'pero la admisi[óo]n|diferente', re.IGNORECASE)),
 )
 CATEGORIA_ERROR_OTRO = ('OTRO', 'Otro error en el resultado')
+# Se calculan con los datos (no con el texto de la revisión IA)
+CATEGORIA_SIN_RESULTADO = ('SIN_RESULTADO', 'Resultado sin cargar')
+CATEGORIA_CANTIDAD = ('CANTIDAD', 'Cantidad del resultado menor a la facturada')
 # Palabras del hallazgo → categoría de la línea (honorarios.categoria), para saber cuál médico leyó el estudio
 PALABRAS_CATEGORIA = (
     (re.compile(r'\bRX\b|RADIOGRAF', re.IGNORECASE), 'RADIOGRAFÍA (RX)'),
@@ -1165,6 +1178,13 @@ def medicos_del_error(texto: str, lineas: list[dict]) -> set:
     elegidos = {l['cod_medico_zeus'] for l in lineas
                 if l['cod_medico_zeus'] != SIN_MEDICO and h.categoria(l['cod_servicio'], l['descripcion']) in categorias}
     return elegidos or medicos
+
+
+def _requiere_resultado(l: dict) -> bool:
+    """La línea debe tener RESULTADO cargado: no las consultas, la sedación ni los particulares."""
+    return (h.categoria(l['cod_servicio'], l['descripcion']) != 'CONSULTAS'
+            and h.cups_base(l['cod_servicio']) != '998702'
+            and h.grupo_contrato(l['contrato']) != 'PARTICULAR')
 
 
 def _estado_error(r) -> str | None:
@@ -1211,12 +1231,37 @@ def errores_resultados(request):
                     'fecha_hallazgo': anterior.get('fecha_hallazgo') or r.Fecha.date().isoformat(),
                 }
 
+    # Resultado sin cargar en GE y electrodiagnóstico con menos nervios / extremidades que lo facturado
+    con_resultado = mres.medicos_por_estudio(ids)
+    cantidades = cres.por_estudio({e for e, ls in por_estudio.items()
+                                   if any(cres.es_electro(l['cod_servicio']) for l in ls)})
+    for estudio, lineas in por_estudio.items():
+        if estudio not in con_resultado:
+            requieren = [l for l in lineas if _requiere_resultado(l)]
+            if requieren:
+                errores[(estudio, CATEGORIA_SIN_RESULTADO[0])] = {
+                    'id': None, 'admision': estudio, 'categoria': CATEGORIA_SIN_RESULTADO[0],
+                    'categoria_texto': CATEGORIA_SIN_RESULTADO[1], 'estado': 'PENDIENTE', 'fecha_hallazgo': None,
+                    'descripcion': 'No hay RESULTADO cargado en GE para ' + ', '.join(
+                        sorted({f"{l['cod_servicio']} {l['descripcion']}" for l in requieren}))[:250],
+                    'cods': {l['cod_medico_zeus'] for l in requieren}}
+            continue
+        faltan = [(l, n) for l in lineas
+                  for n in [cres.faltante(l['cod_servicio'], l['cantidad'], cantidades.get(estudio))] if n is not None]
+        if faltan:
+            errores[(estudio, CATEGORIA_CANTIDAD[0])] = {
+                'id': None, 'admision': estudio, 'categoria': CATEGORIA_CANTIDAD[0],
+                'categoria_texto': CATEGORIA_CANTIDAD[1], 'estado': 'PENDIENTE', 'fecha_hallazgo': None,
+                'descripcion': '; '.join(f"{l['cod_servicio']}: facturado {int(l['cantidad'])}, el resultado trae {n} "
+                                         f"{cres.unidad(l['cod_servicio'])}" for l, n in faltan),
+                'cods': {l['cod_medico_zeus'] for l, _ in faltan}}
+
     medicos = defaultdict(lambda: {'errores': 0, 'admisiones_error': set(), 'pendientes': 0,
                                    'por_categoria': defaultdict(int)})
     filas = []
     for e in errores.values():
         lineas = por_estudio[e['admision']]
-        cods = medicos_del_error(e['descripcion'], lineas)
+        cods = e.pop('cods', None) or medicos_del_error(e['descripcion'], lineas)
         for cod in cods:
             m = medicos[cod]
             m['errores'] += 1
@@ -1252,7 +1297,8 @@ def errores_resultados(request):
     medicos_salida.sort(key=lambda x: (-x['errores'], x['medico']))
     filas.sort(key=lambda f: (f['estado'] != 'PENDIENTE', f['medico'], f['fecha'] or ''))
     categorias = ([{'clave': c, 'texto': n} for c, n, _ in CATEGORIAS_ERROR_RESULTADO]
-                  + [{'clave': CATEGORIA_ERROR_OTRO[0], 'texto': CATEGORIA_ERROR_OTRO[1]}])
+                  + [{'clave': c, 'texto': n} for c, n in (CATEGORIA_CANTIDAD, CATEGORIA_SIN_RESULTADO,
+                                                            CATEGORIA_ERROR_OTRO)])
     return JsonResponse({'periodo': periodo, 'medicos': medicos_salida, 'errores': filas, 'categorias': categorias})
 
 
@@ -1275,13 +1321,15 @@ def _leyendo() -> str:
     return ''
 
 
-def _leer_en_segundo_plano(periodo: str, estudios: set):
+def _leer_en_segundo_plano(periodo: str, estudios: set, electro: set | None = None):
     from django.db import connections as conns
     try:
         def progreso(hechos, total):
             if hechos % 20 == 0:
                 os.utime(_BLOQUEO_LECTURA)   # sigue viva
         mres.procesar(estudios, progreso=progreso)
+        if electro:
+            cres.procesar(electro, progreso=progreso)
     except Exception:
         import logging
         logging.getLogger(__name__).exception('Falló la lectura de médicos de resultados de %s', periodo)
@@ -1318,11 +1366,13 @@ def leer_resultados_medico(request):
     cod_medico = request.data.get('cod_medico')
     if cod_medico not in (None, ''):
         # Solo las admisiones del médico que se está auditando
-        estudios = {l['estudio'] for l in construir(periodo)['lineas']
-                    if l['tipo'] == 'SERVICIO' and l['cod_medico'] == int(cod_medico)}
+        lineas = [l for l in construir(periodo)['lineas']
+                  if l['tipo'] == 'SERVICIO' and l['cod_medico'] == int(cod_medico)]
     else:
-        estudios = {l['estudio'] for l in _lineas_zeus(periodo)}
+        lineas = _lineas_zeus(periodo)
+    estudios = {l['estudio'] for l in lineas}
+    electro = {l['estudio'] for l in lineas if cres.es_electro(l['cod_servicio'])}
     with open(_BLOQUEO_LECTURA, 'w', encoding='utf-8') as f:
         f.write(periodo)
-    threading.Thread(target=_leer_en_segundo_plano, args=(periodo, estudios), daemon=True).start()
+    threading.Thread(target=_leer_en_segundo_plano, args=(periodo, estudios, electro), daemon=True).start()
     return JsonResponse({'ok': True, 'leyendo': True, 'admisiones': len(estudios)})

@@ -494,3 +494,19 @@ class MedicoResultadoTests(SimpleTestCase):
         # Infusión a nombre de la jefe de enfermería: no hay médico que comparar con el resultado
         self.assertFalse(h.valida_medico_resultado('992990', 'INYECCION O INFUSION', 'ENFERMERIA EN SALUD FAMILIAR'))
         self.assertTrue(h.valida_medico_resultado('992990', 'INYECCION O INFUSION', 'NEUROLOGIA'))
+
+
+class CantidadResultadoTests(SimpleTestCase):
+    def test_respuesta_y_texto(self):
+        from controlfacturacion.services import cantidad_resultado as cres
+        c = cres.de_respuesta({'neuroconduccion_nervios': 3, 'emg_extremidades': '2', 'reflejo_h_nervios': None})
+        self.assertEqual(c, {'891509': 3, '930860': 2, '891515': 0, '891514': 0})
+        self.assertEqual(cres.de_texto(cres.a_texto(c)), c)
+
+    def test_faltante(self):
+        from controlfacturacion.services import cantidad_resultado as cres
+        leidas = {'891509': 3, '930860': 4}
+        self.assertEqual(cres.faltante('891509-4', 4, leidas), 3)      # 4 facturadas, el resultado trae 3
+        self.assertIsNone(cres.faltante('930860', 4, leidas))          # completo
+        self.assertIsNone(cres.faltante('891509', 4, None))            # sin leer
+        self.assertIsNone(cres.faltante('883101', 1, leidas))          # no es electrodiagnóstico

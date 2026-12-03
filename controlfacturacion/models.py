@@ -292,3 +292,17 @@ class MedicoResultado(models.Model):
 
     class Meta:
         db_table = 'auditoria_medico_resultado'
+
+
+class CantidadResultado(models.Model):
+    """
+    Electrodiagnóstico: cuántos nervios / extremidades trae un RESULTADO cargado en GE (leído con la IA), para
+    compararlo con la cantidad facturada en Zeus (pestaña Errores en resultados y detalle del médico).
+    """
+    archivo_id  = models.IntegerField(unique=True)                 # ArchivoFacturacion.IdArchivo
+    admision_id = models.IntegerField(db_index=True)
+    cantidades  = models.CharField(max_length=200, blank=True, default='')   # "891509:3; 930860:2"
+    fecha       = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'auditoria_cantidad_resultado'

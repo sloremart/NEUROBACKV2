@@ -12,6 +12,7 @@ import os
 from django.core.management.base import BaseCommand
 
 from controlfacturacion.services import honorarios as h
+from controlfacturacion.services import cantidad_resultado as cres
 from controlfacturacion.services import medico_resultado as mres
 
 
@@ -32,12 +33,15 @@ class Command(BaseCommand):
                 os.nice(10)
             except OSError:
                 pass
+        from controlfacturacion.views_auditoria import _lineas_zeus
         if o['admision']:
             estudios = set(o['admision'])
+            electro = estudios
         else:
-            from controlfacturacion.views_auditoria import _lineas_zeus
             periodo = o['periodo'] or h.periodo_anterior()
-            estudios = {l['estudio'] for l in _lineas_zeus(periodo)}
+            lineas = _lineas_zeus(periodo)
+            estudios = {l['estudio'] for l in lineas}
+            electro = {l['estudio'] for l in lineas if cres.es_electro(l['cod_servicio'])}
             self.stdout.write(f'{periodo}: {len(estudios)} admisiones')
             self.stdout.flush()
 
@@ -50,6 +54,13 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f"Resultados: {conteo['archivos']} | leídos ahora: {conteo['leidos']} | sin médico identificado: "
             f"{conteo['sin_medico']} | errores: {conteo['errores']}"))
+        # Electrodiagnóstico: cuántos nervios / extremidades trae el resultado
+        c = cres.procesar(electro, forzar=o['forzar'], progreso=progreso)
+        self.stdout.write(self.style.SUCCESS(
+            f"Cantidades de electrodiagnóstico: {c['archivos']} resultados | leídos ahora: {c['leidos']} | "
+            f"errores: {c['errores']}"))
         if o['admision']:
+            for e, x in sorted(cres.por_estudio(estudios).items()):
+                self.stdout.write(f"  {e}: cantidades en el resultado {x}")
             for e, x in sorted(mres.medicos_por_estudio(estudios).items()):
                 self.stdout.write(f"  {e}: médicos {sorted(x['cods'])} | leído: {' | '.join(x['nombres'])}")
