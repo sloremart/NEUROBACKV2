@@ -35,6 +35,7 @@ from rest_framework.permissions import IsAuthenticated
 from gedocumental.services.ai_revision import _reparar_texto
 from .models import AuditoriaCierre, AuditoriaLinea, LumierEstudio, ResolucionLumier, TarifaHonorario
 from .services import honorarios as h
+from .services import cantidad_documentos as cdoc
 from .services import cantidad_resultado as cres
 from .services import medico_resultado as mres
 
@@ -275,6 +276,10 @@ def construir(periodo: str) -> dict:
     # Electrodiagnóstico: nervios / extremidades que trae el resultado (se paga por unidad)
     cant_res = cres.por_estudio({l['estudio'] for l in lineas
                                  if l['tipo'] == 'SERVICIO' and cres.es_electro(l['cod_servicio'])})
+    # ORDEN y AUTORIZACION de cada admisión: la cantidad facturada debe estar soportada (revisión IA de GE)
+    estudios_srv = {l['estudio'] for l in lineas if l['tipo'] == 'SERVICIO'}
+    docs_adm = cdoc.por_estudio(estudios_srv)
+    exigidos_adm = _documentos_exigidos(estudios_srv)
 
     hallazgos, hallazgos_resultado = [], []
     for l in lineas:
@@ -354,6 +359,19 @@ def construir(periodo: str) -> dict:
             l['resultado'] = dict(l['resultado'], cantidad_resultado=n_res)
         elif l['tipo'] == 'SERVICIO' and mr and cres.es_electro(l['cod_servicio']) and l['estudio'] not in cant_res:
             l['resultado'] = dict(l['resultado'], cantidad_sin_leer=True)   # falta contar nervios / extremidades
+        l['soportes'] = None
+        if l['tipo'] == 'SERVICIO' and h.cups_base(l['cod_servicio']) != '998702':
+            exigidos = exigidos_adm.get(l['estudio'], set())
+            docs = docs_adm.get(l['estudio'], {})
+            l['soportes'] = {}
+            for tipo in cdoc.TIPOS:
+                # Contratos en que basta orden O autorización: la otra no se exige si una está cargada
+                exigido = tipo in exigidos or (f'{tipo}?' in exigidos and not any(docs.get(t) for t in cdoc.TIPOS))
+                est = cdoc.estado_linea(tipo, docs.get(tipo), l['cod_servicio'], l['cantidad'], exigido)
+                l['soportes'][tipo.lower()] = est
+                texto = cdoc.alerta(tipo, est, l['cantidad'])
+                if texto:
+                    alertas.append(texto)
 
         l['por_horas'] = False
         if l['tipo'] == 'AGENDA':
@@ -470,7 +488,33 @@ def _linea_json(l: dict) -> dict:
         'medico_agenda': l.get('medico_agenda', ''), 'categoria': l.get('categoria', 'PROCEDIMIENTOS'),
         'reasignado_por': l.get('reasignado_por', ''), 'medico_resultado': l.get('medico_resultado', ''),
         'resultado': l.get('resultado') or {'estado': 'NO_APLICA'},
+        'soportes': l.get('soportes'),
     }
+
+
+def _documentos_exigidos(estudios) -> dict:
+    """
+    {estudio: {'ORDEN', 'AUTORIZACION', 'ORDEN?'...}} según el contrato (documentos_requeridos): 'X?' = basta con
+    la orden o la autorización. Particulares, anuladas, solo sedación y exoneradas por directriz: vacío.
+    """
+    from gedocumental.services import documentos_requeridos as dr
+    try:
+        datos = dr.datos_admisiones(estudios)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception('No se pudieron consultar los documentos exigidos')
+        return {}
+    salida = {}
+    for est, d in datos.items():
+        tipos = set()
+        if not (d['sin_documentos'] or d['anulada']):
+            for grupo in dr.requisitos(d['contrato'], d['es_consulta'], d['primera_vez'], d['sedacion']):
+                if len(grupo) == 1:
+                    tipos.add(grupo[0])
+                else:
+                    tipos |= {f'{t}?' for t in grupo}
+        salida[est] = tipos
+    return salida
 
 
 def _cerrada(periodo, cod_medico) -> AuditoriaCierre | None:

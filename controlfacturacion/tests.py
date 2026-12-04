@@ -510,3 +510,67 @@ class CantidadResultadoTests(SimpleTestCase):
         self.assertIsNone(cres.faltante('930860', 4, leidas))          # completo
         self.assertIsNone(cres.faltante('891509', 4, None))            # sin leer
         self.assertIsNone(cres.faltante('883101', 1, leidas))          # no es electrodiagnóstico
+
+
+class CantidadDocumentosTests(SimpleTestCase):
+    """Cantidad facturada frente a la ORDEN / AUTORIZACION (veredicto de la revisión IA de GE)."""
+
+    def _doc(self, tipo='OK', pendiente=False, resolucion='', descripcion='', cantidades=''):
+        from controlfacturacion.services import cantidad_documentos as cd
+        return {'archivo': 1, 'revisado': True, 'tipo_hallazgo': tipo, 'pendiente': pendiente,
+                'resolucion': resolucion, 'descripcion': descripcion, 'cantidades': cd._parsear(cantidades)}
+
+    def _estado(self, docs, cups='891509-8', cantidad=8, exigido=True):
+        from controlfacturacion.services import cantidad_documentos as cd
+        return cd.estado_linea('AUTORIZACION', docs, cups, cantidad, exigido)
+
+    def test_revision_ok_soporta_aunque_quede_la_tabla(self):
+        # La anotación "CANTIDAD 8" prevaleció en la revisión; en Cantidades quedó el 1 de la tabla
+        e = self._estado([self._doc(cantidades='891509:1')])
+        self.assertEqual(e['estado'], 'OK')
+        self.assertIsNone(e['cantidad'])
+
+    def test_hallazgo_de_cantidad_excede(self):
+        e = self._estado([self._doc('AUTORIZACION', True, descripcion=(
+            'Cantidad autorizada en el documento es 4, se esperaba 8 para el procedimiento 891509.'),
+            cantidades='891509:4')])
+        self.assertEqual((e['estado'], e['cantidad']), ('EXCEDE', 4))
+
+    def test_orden_con_mas_cantidad_no_es_error(self):
+        e = self._estado([self._doc('SOPORTES', True, descripcion='Cantidad en la orden excede la admisión',
+                                    cantidades='891509:16')])
+        self.assertEqual(e['estado'], 'OK')
+
+    def test_paciente_no_corresponde_queda_por_revisar(self):
+        e = self._estado([self._doc('INFORMACION', True, descripcion=(
+            "Paciente no corresponde: documento 'A', admisión 'B'. No coincide con la cantidad."),
+            cantidades='891509:1')])
+        self.assertEqual(e['estado'], 'REVISAR')
+
+    def test_la_nota_trae_la_anotacion(self):
+        e = self._estado([self._doc('AUTORIZACION', True, descripcion=(
+            'Cantidad autorizada para NEUROCONDUCCIÓN es 1, pero se indica CANTIDAD #8 en el documento.'),
+            cantidades='891509:1')])
+        self.assertEqual(e['estado'], 'OK')
+
+    def test_hallazgo_de_otro_cups_no_afecta(self):
+        e = self._estado([self._doc('AUTORIZACION', True, descripcion=(
+            'Cantidad autorizada en el documento es 1, se esperaba 2 para el procedimiento 930860.'),
+            cantidades='891509:8; 930860:1')])
+        self.assertEqual(e['estado'], 'OK')
+
+    def test_descartado_y_varios_archivos(self):
+        malo = self._doc('AUTORIZACION', True, descripcion='Cantidad autorizada es 1, se esperaba 8 891509',
+                         cantidades='891509:1')
+        self.assertEqual(self._estado([malo, self._doc()])['estado'], 'OK')
+        self.assertEqual(self._estado([dict(malo, resolucion='DESCARTADO', pendiente=False)])['estado'], 'OK')
+
+    def test_sin_documento(self):
+        self.assertEqual(self._estado(None)['estado'], 'SIN_DOCUMENTO')
+        self.assertEqual(self._estado(None, exigido=False)['estado'], 'NO_EXIGIDO')
+
+    def test_alerta(self):
+        from controlfacturacion.services import cantidad_documentos as cd
+        self.assertEqual(cd.alerta('AUTORIZACION', {'estado': 'EXCEDE', 'cantidad': 4}, 8),
+                         'Se factura 8 y la autorización soporta 4')
+        self.assertIsNone(cd.alerta('ORDEN', {'estado': 'OK'}, 8))
