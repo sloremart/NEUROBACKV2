@@ -638,6 +638,64 @@ def _copiar_estilo(origen, destino):
     destino.number_format, destino.alignment = origen.number_format, copy(origen.alignment)
 
 
+def _hora_24(hora, meridiano) -> str:
+    """'06:30' + 'pm' -> '18:30' (Zeus guarda la hora de la cita en formato de 12 horas)."""
+    m = re.match(r'\s*(\d{1,2}):(\d{2})', str(hora or ''))
+    if not m:
+        return ''
+    hh, mm = int(m.group(1)), m.group(2)
+    mer = str(meridiano or '').strip().lower()
+    if mer.startswith('p') and hh < 12:
+        hh += 12
+    elif mer.startswith('a') and hh == 12:
+        hh = 0
+    return f"{hh:02d}:{mm}"
+
+
+def _citas_medico(periodo: str, cod_medico: int, estudios=()) -> list[dict]:
+    """
+    Citas del médico en el mes con su hora, estado y la hora en que se abrió la historia clínica. Con estudios,
+    además las citas de esas admisiones aunque estén a nombre de otro profesional (EEG agendado al técnico).
+    """
+    inicio, fin = h.rango_periodo(periodo)
+    estudios = sorted({int(e) for e in estudios if e})
+    extra = (f" OR c.estudio IN ({','.join(str(e) for e in estudios)})") if estudios else ''
+    with connections['zeussalud'].cursor() as cur:
+        cur.execute(
+            """
+            SELECT CAST(c.fecha AS DATE), c.hora, c.meridiano, LTRIM(RTRIM(ISNULL(c.estado, ''))),
+                   ISNULL(c.estudio, 0), LTRIM(RTRIM(ISNULL(sa.nombre, ''))),
+                   LTRIM(RTRIM(COALESCE(sp.primer_nom,'') + ' ' + COALESCE(sp.segundo_nom,'') + ' '
+                         + COALESCE(sp.primer_ape,'') + ' ' + COALESCE(sp.segundo_ape,''))),
+                   LTRIM(RTRIM(ISNULL(sp.num_id, ''))),
+                   (SELECT TOP 1 hc.hora_ing FROM hcingres hc WHERE hc.con_estudio = c.estudio AND c.estudio <> 0),
+                   c.cod_medi
+            FROM citas c
+            LEFT JOIN sis_asunto sa ON sa.id = c.asunto
+            LEFT JOIN sis_paci sp   ON sp.autoid = c.autoid
+            WHERE (c.cod_medi = %s AND c.fecha >= %s AND c.fecha < %s)""" + extra,
+            [cod_medico, inicio.isoformat(), fin.isoformat()],
+        )
+        filas = cur.fetchall()
+    hoy = h.date.today()
+    salida = []
+    for fecha, hora, mer, estado, estudio, asunto, paciente, doc, hora_hc, cod in filas:
+        otro = int(cod or 0) != int(cod_medico)
+        if estado in ('C', 'CA', 'NC') or estado.startswith('CANCE'):
+            atendida = 'Cancelada'
+        elif estado in ('I', 'IN', 'INC') or (estado == 'P' and fecha and fecha < hoy):
+            atendida = 'No asistió'
+        elif estado == 'P':
+            atendida = 'Programada'
+        else:
+            atendida = 'Sí' + (f" · HC {str(hora_hc).strip()[:5]}" if hora_hc and str(hora_hc).strip() else '')
+        salida.append({'fecha': fecha, 'hora': _hora_24(hora, mer), 'estudio': int(estudio or 0), 'otro': otro,
+                       'atendida': atendida, 'asunto': _reparar_texto(asunto or ''),
+                       'paciente': _reparar_texto(' '.join((paciente or '').split())),
+                       'documento': re.sub(r'\D', '', doc or '')})
+    return salida
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def exportar(request):
@@ -650,7 +708,25 @@ def exportar(request):
     # "Incluida en agenda": se pagan en la fila de horas de agenda de ese día
     lineas = [l for l in datos['lineas'] if l['cod_medico'] == cod_medico
               and (l['estado'] != 'GLOSA' or l['honorario'] > 0)]
-    lineas.sort(key=lambda l: (l['fecha'] or h.date.min, l['tipo'] != 'AGENDA', l['paciente']))
+    # Médicos por horas: hora de la cita y si se atendió; también las citas del mes que no se atendieron
+    por_horas = cod_medico in datos['valor_hora']
+    if por_horas:
+        citas = _citas_medico(periodo, cod_medico, {l['estudio'] for l in lineas if l['tipo'] != 'AGENDA'})
+        cita_de = {}
+        for c in sorted(citas, key=lambda c: c['atendida'][:2] != 'Sí'):   # la atendida primero
+            if c['estudio']:
+                cita_de.setdefault(c['estudio'], c)
+        for l in lineas:
+            c = cita_de.get(l['estudio']) if l['tipo'] != 'AGENDA' else None
+            l['_hora_cita'], l['_atendida'] = (c['hora'], c['atendida']) if c else ('', '')
+        for c in citas:
+            if not c['estudio'] and not c['otro'] and c['atendida'] != 'Programada':
+                lineas.append({'tipo': 'CITA', 'por_horas': False, 'fecha': c['fecha'], 'paciente': c['paciente'],
+                               'documento': c['documento'], 'cod_servicio': 'CITA', 'descripcion': c['asunto'],
+                               'cantidad': None, 'honorario': Decimal(0), '_hora_cita': c['hora'],
+                               '_atendida': c['atendida']})
+    lineas.sort(key=lambda l: (l['fecha'] or h.date.min, l['tipo'] != 'AGENDA', l.get('_hora_cita') or '99',
+                               l['paciente']))
     m = datos['medicos'].get(cod_medico, {})
     anio, mes = periodo.split('-')
     nombre_mes = MESES[int(mes) - 1]
@@ -718,19 +794,33 @@ def exportar(request):
         alto = ws.row_dimensions[7].height
         for n, l in enumerate(lineas, start=1):
             r = 6 + n
-            valor = 'Incluida en agenda' if l['por_horas'] else float(l['honorario'])
-            fila = [l['documento'], n, l['fecha'], l['paciente'], f"{l['cod_servicio']} {l['descripcion']}",
-                    l['cantidad'], valor]
+            if l['tipo'] == 'CITA':
+                valor, examen = 'No se paga', f"CITA {l['descripcion']}".strip()
+            else:
+                valor = 'Incluida en agenda' if l['por_horas'] else float(l['honorario'])
+                examen = f"{l['cod_servicio']} {l['descripcion']}"
+            fila = [l['documento'], n, l['fecha'], l['paciente'], examen, l['cantidad'], valor]
+            if por_horas:
+                fila += [l.get('_hora_cita') or '', l.get('_atendida') or '']
             for c, v in enumerate(fila, start=1):
                 celda = ws.cell(row=r, column=c, value=v)
-                _copiar_estilo(estilo[c - 1], celda)
-                celda.alignment = copy(estilo[c - 1].alignment)
+                base = estilo[min(c, 7) - 1]
+                _copiar_estilo(base, celda)
+                celda.alignment = copy(base.alignment)
                 if c == 3:
                     celda.number_format = 'DD/MM/YYYY'
                 elif c == 7:
                     celda.number_format = '"$"#,##0'
             ws.row_dimensions[r].height = min(alto or 15, 30)
         total_r = 7 + n_filas
+        if por_horas:
+            # Columnas extra: hora de la cita y si se atendió (con el estilo del encabezado VALOR)
+            for c, titulo in ((8, 'HORA CITA'), (9, 'ATENDIDA')):
+                celda = ws.cell(row=6, column=c, value=titulo)
+                _copiar_estilo(ws.cell(row=6, column=7), celda)
+                celda.alignment = copy(ws.cell(row=6, column=7).alignment)
+            ws.column_dimensions['H'].width = 12
+            ws.column_dimensions['I'].width = 20
         # Valor ya sumado (no fórmula): Excel en vista protegida muestra vacía una fórmula sin calcular
         total = ws.cell(row=total_r, column=7, value=float(sum(l['honorario'] for l in lineas if not l['por_horas'])))
         total.number_format = '"$"#,##0'
