@@ -3247,3 +3247,17 @@ class OcrDudosoTests(SimpleTestCase):
         r, llamar = self._analizar(False)
         self.assertEqual(r['tipo'], 'INFORMACION')
         self.assertEqual(llamar.call_count, 1)
+
+
+class MensajeConsultaMismaEspecialidadTests(SimpleTestCase):
+    """Caso 38688: el mensaje muestra la consulta de la misma especialidad, no la de código más parecido."""
+
+    def test_muestra_neurologia_y_no_otorrino(self):
+        from gedocumental.services.ai_revision import _descripcion_cups_distintos
+        d = _descripcion_cups_distintos(
+            'ORDEN',
+            '890382 CONSULTA DE CONTROL O DE SEGUIMIENTO POR ESPECIALISTA EN OTORRINOLARINGOLOGIA; '
+            '890274 CONSULTA DE PRIMERA VEZ POR ESPECIALISTA EN NEUROLOGIA',
+            {'cups': ['890374 - CONSULTA DE CONTROL O DE SEGUIMIENTO POR ESPECIALISTA EN NEUROLOGIA (cant. 1)']})
+        self.assertIn('La orden trae: 890274', d)
+        self.assertNotIn('890382', d)

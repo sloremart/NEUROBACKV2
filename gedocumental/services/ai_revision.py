@@ -2158,7 +2158,12 @@ def _descripcion_cups_distintos(tipo_documento, procedimientos, datos_admision) 
             admision.append((codigos[0], nombre.strip()[:70]))
     if not filas or not admision:
         return ''
-    parecidos = ([c for c in filas if any(c[:4] == a[:4] for a, _ in admision)]
+    # Consulta: primero la consulta de la MISMA especialidad (caso 38688: admisión 890374 control de neurología; la
+    # orden trae control de otorrino 890382 y primera vez de neurología 890274: se muestra la de neurología)
+    especialidades = {_norm_especialidad(n) for a, n in admision if a.startswith(('8902', '8903'))} - {''}
+    parecidos = ([c for c in filas if c.startswith(('8902', '8903')) and especialidades
+                  and _norm_especialidad(filas[c]) in especialidades]
+                 or [c for c in filas if any(c[:4] == a[:4] for a, _ in admision)]
                  or [c for c in filas if any(c[:3] == a[:3] for a, _ in admision)])
     mostrar = parecidos or list(filas)[:4]
     resto = len(filas) - len(mostrar)
