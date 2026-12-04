@@ -498,8 +498,8 @@ PROMPT_RELEER_NOMBRE = (
     "ni omitir ninguno. En una autorización el paciente va ARRIBA (\"TRABAJADOR:\", \"BENEF.\"); el nombre al pie junto a "
     "una fecha y hora es el funcionario que la emite. No tomes al médico, al acompañante, a quien imprime, el nombre del ENCABEZADO (médico, "
     "consultorio o IPS con dirección, teléfono y NIT) ni el nombre ESCRITO A MANO junto a la firma (es quien firma, "
-    "a veces un familiar). Además transcribe TODOS los números de documento de identidad (CC, TI, RC, CE...) "
-    "IMPRESOS en el documento, solo los dígitos. Si en ninguna página aparece el nombre del paciente, nombre = ''. "
+    "a veces un familiar). Además transcribe TODOS los números de documento de identidad (CC, TI, RC, CE, PT, PPT...) "
+    "IMPRESOS en el documento, solo los dígitos; NO los números escritos A MANO junto a la firma (son de quien firma). Si en ninguna página aparece el nombre del paciente, nombre = ''. "
     "En \"profesionales\" pon el nombre de CADA médico o profesional del documento: el que firma o aparece con "
     "R.M., registro médico, T.P., tarjeta profesional o su especialidad (Cardiología, Neurología, Medicina general...). "
     "Responde en JSON: "
@@ -1432,6 +1432,22 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
         resultado["tokens"] = [a + b for a, b in zip(resultado.get("tokens") or [0, 0], tokens)]
         if a_mano:
             resultado["manuscrito"] = "SI"
+    # Escaneado con "número de documento incorrecto": la IA pudo tomar el número ESCRITO A MANO junto a la firma (de
+    # quien firma, caso 39651: el número manuscrito de quien firma en vez del impreso). Se releen los números IMPRESOS
+    if (imagenes and not _reintento and resultado.get("paciente_coincide") == "DOCUMENTO_INCORRECTO"
+            and resultado["tipo"] != "OK" and not (texto or '').strip()
+            and str(resultado.get("manuscrito") or '').strip().upper() != 'SI'):
+        id_adm = re.sub(r'\D', '', datos_admision.get('identificacion') or '')
+        nombre, ids_impresos, tokens = _releer_nombre(client, modelo, imagenes)
+        resultado["tokens"] = [a + b for a, b in zip(resultado["tokens"], tokens)]
+        resultado["llamadas"] = resultado.get("llamadas", 1) + 1
+        logger.info("%s: relectura de documentos impresos %s (admisión %s)", tipo_documento, ids_impresos, id_adm)
+        if len(id_adm) >= 5 and id_adm in ids_impresos:
+            otro_motivo = tipo_ia != "OK" and not _solo_motivo_paciente(descripcion_ia)
+            resultado.update(tipo=tipo_ia if otro_motivo else "OK",
+                             descripcion=_sin_motivo_paciente(descripcion_ia) if otro_motivo else "Documento correcto",
+                             paciente_coincide="SI", identificacion_documento=id_adm,
+                             ajuste_relectura_documento=True)
 
     # ORDEN escrita a mano: la letra del especialista no se lee bien (nombre, procedimiento, fecha); cualquier
     # hallazgo de ese documento se descarta (caso 19671: "Antonio Caicedo" leído como "MARIO CAICEDO")
@@ -1852,7 +1868,7 @@ def _solo_motivo_paciente(descripcion) -> bool:
     import re
     import unicodedata
     d = unicodedata.normalize('NFKD', str(descripcion or '')).encode('ascii', 'ignore').decode().lower()
-    sobre_paciente = re.search(r'paciente|nombre|usuario|identificacion|documento de identidad', d)
+    sobre_paciente = re.search(r'paciente|nombre|usuario|identificacion|documento de identidad|numero de documento', d)
     otros = re.search(r'procedimiento|cups|estudio|firma|vencid|autorizacion|cantidad|legib|lateralidad', d)
     return bool(sobre_paciente and not otros)
 
@@ -3088,7 +3104,7 @@ def analizar_documento(ruta_absoluta: str, tipo_documento: str, datos_admision: 
     firma = _detectar_firma_pdf(ruta_absoluta) if _es_comprobante(tipo_documento) else None
     # Firma ya detectada por el sistema: el comprobante digital va solo como texto (sin imagen)
     texto, imagenes = _leer_documento(ruta_absoluta, tipo_documento, ver_firma=firma is not True)
-    # Hoja escaneada de lado: la IA lee mal el nombre ('ERANO PERANO' por 'CRISTIAN PONARE', caso 39229)
+    # Hoja escaneada de lado: la IA lee mal el nombre (caso 39229)
     imagenes = _enderezar(imagenes)
     if (tipo_documento or '').upper() == 'RESULTADO' and texto:
         texto = _quitar_secciones_ordenes(texto)
@@ -3100,7 +3116,7 @@ def analizar_documento(ruta_absoluta: str, tipo_documento: str, datos_admision: 
     # paciente, pero la imagen sí (caso 11999, orden de Sanitas). Antes de dar el hallazgo se revisa la imagen.
     descripcion = str(resultado.get("descripcion") or '')
     sin_datos = descripcion.startswith("Paciente no corresponde: el documento no contiene")
-    # Escaneo con OCR del escáner MAL hecho (hoja de lado, caso 39229: el texto dice 'ERANO PERANO PONARE'): con un
+    # Escaneo con OCR del escáner MAL hecho (hoja de lado, caso 39229: el texto trae otro nombre): con un
     # hallazgo de nombre se revisa la IMAGEN (enderezada) sin ese texto, que no es confiable
     ocr_dudoso = (not sin_datos and descripcion.startswith(("Nombre del usuario incorrecto",
                                                              "Paciente no corresponde: documento"))

@@ -3222,7 +3222,7 @@ class OcrDudosoTests(SimpleTestCase):
     """Caso 39229: escaneo con capa de OCR mal hecha (hoja de lado): con hallazgo de nombre se revisa la imagen."""
 
     NOMBRE = {"tipo": "INFORMACION", "tokens": [10, 1], "llamadas": 1, "paciente_coincide": "NOMBRE_MAL_ESCRITO",
-              "descripcion": "Nombre del usuario incorrecto: documento 'ERANO PERANO FICTICIO', "
+              "descripcion": "Nombre del usuario incorrecto: documento 'MARIO OTRO FICTICIO', "
                              "admisión 'CARLOS PRUEBA FICTICIO'."}
     OK = {"tipo": "OK", "descripcion": "Documento correcto", "tokens": [20, 2], "llamadas": 1}
 
@@ -3295,3 +3295,35 @@ class AutorizacionPesaMasQueOrdenTests(SimpleTestCase):
             "CONTROL). La orden trae: 890274 (CONSULTA DE PRIMERA VEZ). Corrija el CUPS en la admisión o cargue "
             "la orden correcta."))
         self.assertFalse(_solo_motivo_procedimiento("Orden vencida y procedimiento no coincide"))
+
+
+class RelecturaDocumentoImpresoTests(SimpleTestCase):
+    """Caso 39651: la IA tomó el número escrito a mano junto a la firma; el impreso es el del paciente."""
+    ADM = dict(ADMISION, paciente='PEDRO FICTICIO PRUEBA MORA', identificacion='PT 1234567')
+
+    def _llamar(self, ids_relectura):
+        import json
+        from django.test import override_settings
+        from gedocumental.services.ai_revision import _llamar_openai
+        revision = {"nombre_documento": "PEDRO FICTICIO PRUEBA MORA", "identificacion_documento": "1234560",
+                    "paciente_coincide": "NO", "procedimientos_coinciden": "SI", "firma_paciente": "NO_APLICA",
+                    "tipo": "INFORMACION", "descripcion": "Número de documento incorrecto"}
+
+        def respuesta(contenido):
+            return mock.MagicMock(choices=[mock.MagicMock(message=mock.MagicMock(content=json.dumps(contenido)))],
+                                  usage=mock.MagicMock(prompt_tokens=1000, completion_tokens=50))
+        client = mock.MagicMock()
+        client.chat.completions.create.side_effect = [
+            respuesta(revision), respuesta({"nombre": "PEDRO FICTICIO PRUEBA MORA", "identificaciones": ids_relectura})]
+        with override_settings(OPENAI_API_KEY='x'), mock.patch('openai.OpenAI', return_value=client):
+            return _llamar_openai('', ['img'], 'AUTORIZACION', self.ADM)
+
+    def test_impreso_es_el_de_la_admision(self):
+        r = self._llamar(["1234567"])
+        self.assertEqual(r['tipo'], 'OK')
+        self.assertTrue(r['ajuste_relectura_documento'])
+
+    def test_impreso_distinto_mantiene_hallazgo(self):
+        r = self._llamar(["1234560"])
+        self.assertEqual(r['tipo'], 'INFORMACION')
+        self.assertIn('Número de documento incorrecto', r['descripcion'])
