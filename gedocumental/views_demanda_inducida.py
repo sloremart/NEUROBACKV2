@@ -129,15 +129,10 @@ def detectar_eps_bot(nombre_entidad: str) -> str | None:
 
 
 _CUPS_CITA_SQL = """
-    SELECT id_cita,
-        CASE WHEN CHARINDEX('-', LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR)))) > 0
-             THEN LEFT(LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR))),
-                       CHARINDEX('-', LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR)))) - 1)
-             ELSE LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR)))
-        END AS cups_norm
+    SELECT id_cita, LTRIM(RTRIM(CAST(id_procedimiento AS VARCHAR(30)))) AS cups
     FROM citas_procedimientos
     UNION ALL
-    SELECT IdCita AS id_cita, LTRIM(RTRIM(CodProcedimiento)) AS cups_norm
+    SELECT IdCita AS id_cita, LTRIM(RTRIM(CodProcedimiento)) AS cups
     FROM citas_procedimientos_asuntos
 """
 
@@ -147,7 +142,8 @@ _BLOQUE_DOCS = 1000
 
 def _cruzar_citas(data: list) -> list:
     """
-    Cruza las órdenes con la agenda de ZeusSalud por documento + CUPS (sin el sufijo '-N').
+    Cruza las órdenes con la agenda de ZeusSalud por documento + CUPS.
+    Primero busca el CUPS exacto (891901-12 con 891901-12); si no hay, por el código base (891901).
     - Cita pasada no cancelada → la orden ya se atendió: se quita del listado.
     - Cita de hoy en adelante no cancelada → TieneCita=True y FechaCita='YYYY-MM-DD HH:MM' (la más próxima).
     Si la consulta falla se registra el error y se devuelven los datos sin el cruce.
@@ -155,13 +151,15 @@ def _cruzar_citas(data: list) -> list:
     docs = sorted({str(item["Documento"] or "").replace(" ", "") for item in data if item["Documento"]})
     if not docs:
         return data
-    atendidas, proximas = set(), {}
+    # Índices por CUPS exacto y por código base
+    atendidas = {"exacto": set(), "base": set()}
+    proximas = {"exacto": {}, "base": {}}
     try:
         with connections['zeussalud'].cursor() as cur:
             for i in range(0, len(docs), _BLOQUE_DOCS):
                 bloque = docs[i:i + _BLOQUE_DOCS]
                 cur.execute(f"""
-                    SELECT LTRIM(RTRIM(p.num_id)), cp.cups_norm,
+                    SELECT LTRIM(RTRIM(p.num_id)), cp.cups,
                            CONVERT(varchar(10), c.fecha, 23),
                            LTRIM(RTRIM(ISNULL(c.hora, ''))),
                            CASE WHEN CONVERT(date, c.fecha) < CONVERT(date, GETDATE()) THEN 1 ELSE 0 END
@@ -172,25 +170,32 @@ def _cruzar_citas(data: list) -> list:
                       AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
                 """, bloque)
                 for doc, cups, fecha, hora, pasada in cur.fetchall():
-                    clave = (str(doc or "").strip(), str(cups or "").strip())
-                    if pasada:
-                        atendidas.add(clave)
-                        continue
+                    doc, cups = str(doc or "").strip(), str(cups or "").strip()
+                    claves = {"exacto": (doc, cups), "base": (doc, _cups_base(cups))}
                     cuando = f"{fecha} {hora}".strip()
-                    if clave not in proximas or cuando < proximas[clave]:
-                        proximas[clave] = cuando
+                    for tipo, clave in claves.items():
+                        if pasada:
+                            atendidas[tipo].add(clave)
+                        elif clave not in proximas[tipo] or cuando < proximas[tipo][clave]:
+                            proximas[tipo][clave] = cuando
     except Exception as e:
         print(f"[demanda_inducida] No se pudo cruzar con las citas de ZeusSalud: {e}", flush=True)
         return data
 
     resultado = []
     for item in data:
-        clave = (str(item["Documento"] or "").replace(" ", ""), str(item["Cups"] or "").strip())
-        if clave in atendidas:
-            continue  # ya fue atendida → no mostrar
-        if clave in proximas:
+        doc = str(item["Documento"] or "").replace(" ", "")
+        cups = str(item["Cups"] or "").strip()
+        exacta = (doc, cups)
+        if exacta in atendidas["exacto"] or exacta in proximas["exacto"]:
+            tipo, clave = "exacto", exacta
+        else:
+            tipo, clave = "base", (doc, _cups_base(cups))
+        if clave in atendidas[tipo] and clave not in proximas[tipo]:
+            continue  # ya fue atendida y no tiene otra cita pendiente → no mostrar
+        if clave in proximas[tipo]:
             item["TieneCita"] = True
-            item["FechaCita"] = proximas[clave]
+            item["FechaCita"] = proximas[tipo][clave]
         resultado.append(item)
     return resultado
 
