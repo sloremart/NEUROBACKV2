@@ -646,10 +646,11 @@ def exportar(request):
     cod_medico = int(request.GET.get('cod_medico'))
     formato = request.GET.get('formato', 'general')
     datos = construir(periodo)
-    # Sin las glosas totales ni las consultas que se pagan en las horas de agenda (valen 0)
-    lineas = [l for l in datos['lineas'] if l['cod_medico'] == cod_medico and not l['por_horas']
+    # Sin las glosas totales. Las consultas de los médicos por horas sí van (pacientes atendidos), con su valor
+    # "Incluida en agenda": se pagan en la fila de horas de agenda de ese día
+    lineas = [l for l in datos['lineas'] if l['cod_medico'] == cod_medico
               and (l['estado'] != 'GLOSA' or l['honorario'] > 0)]
-    lineas.sort(key=lambda l: (l['fecha'] or h.date.min, l['paciente']))
+    lineas.sort(key=lambda l: (l['fecha'] or h.date.min, l['tipo'] != 'AGENDA', l['paciente']))
     m = datos['medicos'].get(cod_medico, {})
     anio, mes = periodo.split('-')
     nombre_mes = MESES[int(mes) - 1]
@@ -698,8 +699,9 @@ def exportar(request):
         total_r = 7 + len(orden)
         ws.cell(row=total_r, column=3, value='TOTAL').font = copy(ws['A6'].font)
         for c in range(5, 15):
-            letra = openpyxl.utils.get_column_letter(c)
-            celda = ws.cell(row=total_r, column=c, value=f"=SUM({letra}7:{letra}{total_r - 1})")
+            # Valor ya sumado (no fórmula): Excel en vista protegida muestra vacía una fórmula sin calcular
+            suma = sum(float(ws.cell(row=r, column=c).value or 0) for r in range(7, total_r))
+            celda = ws.cell(row=total_r, column=c, value=suma or None)
             celda.number_format = '"$"#,##0' if c in (9, 14) else '0'
             celda.font = copy(ws['A6'].font)
     else:
@@ -716,8 +718,9 @@ def exportar(request):
         alto = ws.row_dimensions[7].height
         for n, l in enumerate(lineas, start=1):
             r = 6 + n
+            valor = 'Incluida en agenda' if l['por_horas'] else float(l['honorario'])
             fila = [l['documento'], n, l['fecha'], l['paciente'], f"{l['cod_servicio']} {l['descripcion']}",
-                    l['cantidad'], float(l['honorario'])]
+                    l['cantidad'], valor]
             for c, v in enumerate(fila, start=1):
                 celda = ws.cell(row=r, column=c, value=v)
                 _copiar_estilo(estilo[c - 1], celda)
@@ -728,7 +731,9 @@ def exportar(request):
                     celda.number_format = '"$"#,##0'
             ws.row_dimensions[r].height = min(alto or 15, 30)
         total_r = 7 + n_filas
-        ws.cell(row=total_r, column=7, value=f"=SUM(G7:G{total_r - 1})")
+        # Valor ya sumado (no fórmula): Excel en vista protegida muestra vacía una fórmula sin calcular
+        total = ws.cell(row=total_r, column=7, value=float(sum(l['honorario'] for l in lineas if not l['por_horas'])))
+        total.number_format = '"$"#,##0'
         texto = ws.cell(row=total_r + 3, column=1)
         if texto.value and str(texto.value).startswith('Yo'):
             texto.value = (f"Yo {m.get('nombre', '')} identificado con documento de identidad No ________ dejo "
