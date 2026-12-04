@@ -3268,3 +3268,30 @@ class RepararIConTildeTests(SimpleTestCase):
         from gedocumental.services.ai_revision import _reparar_texto
         self.assertEqual(_reparar_texto('ESPECIALISTA EN NEUROLOGÃ?A'), 'ESPECIALISTA EN NEUROLOGÍA')
         self.assertEqual(_reparar_texto('MEDICINA FÃ\u008dSICA Y REHABILITACIÃ“N'), 'MEDICINA FÍSICA Y REHABILITACIÓN')
+
+
+class AutorizacionPesaMasQueOrdenTests(SimpleTestCase):
+    """Caso 38688: la autorización OK con el CUPS de la admisión quita el hallazgo de CUPS de la orden."""
+
+    def _cubre(self, ultima):
+        from gedocumental.services import ai_revision
+        with mock.patch('gedocumental.models.RevisionIA.objects') as objetos:
+            objetos.filter.return_value.order_by.return_value.values.return_value.first.return_value = ultima
+            return ai_revision.autorizacion_cubre_cups(38688)
+
+    def test_autorizacion_ok_cubre(self):
+        self.assertTrue(self._cubre({'TipoHallazgo': 'OK', 'Descripcion': 'Documento correcto'}))
+
+    def test_autorizacion_con_hallazgo_o_sin_validar_no_cubre(self):
+        self.assertFalse(self._cubre({'TipoHallazgo': 'AUTORIZACION', 'Descripcion': 'No cubre el CUPS'}))
+        self.assertFalse(self._cubre({'TipoHallazgo': 'OK', 'Descripcion':
+                                      'Documento correcto (no lo exige el contrato para esta admisión: no se valida)'}))
+        self.assertFalse(self._cubre(None))
+
+    def test_hallazgo_de_la_orden_es_solo_de_procedimiento(self):
+        from gedocumental.services.ai_revision import _solo_motivo_procedimiento
+        self.assertTrue(_solo_motivo_procedimiento(
+            "Procedimiento no coincide: la orden no trae el CUPS de la admisión. Admisión: 890374 (CONSULTA DE "
+            "CONTROL). La orden trae: 890274 (CONSULTA DE PRIMERA VEZ). Corrija el CUPS en la admisión o cargue "
+            "la orden correcta."))
+        self.assertFalse(_solo_motivo_procedimiento("Orden vencida y procedimiento no coincide"))

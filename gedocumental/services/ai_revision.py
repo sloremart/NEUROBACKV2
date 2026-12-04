@@ -3610,8 +3610,32 @@ def revisar_archivo(archivo_obj, datos_admision: dict) -> dict | None:
     if resultado is None:
         return None
 
+    # La AUTORIZACIÓN pesa más que la orden: si la autorización ya revisada trae el CUPS de la admisión, la orden con
+    # otro CUPS no es hallazgo (caso 38688: orden 890274 primera vez, autorización y admisión 890374 control)
+    if ((archivo_obj.Tipo or '').upper() == 'ORDEN' and resultado.get("tipo") != "OK"
+            and _solo_motivo_procedimiento(resultado.get("descripcion"))
+            and autorizacion_cubre_cups(archivo_obj.Admision_id)):
+        logger.info("Orden %s: la autorización trae el CUPS de la admisión; se descarta '%s'",
+                    archivo_obj.Admision_id, resultado.get("descripcion"))
+        resultado.update(tipo="OK", descripcion="Documento correcto (la autorización trae el CUPS de la admisión)",
+                         ajuste_autorizacion=True)
+
     _registrar_revision(archivo_obj, resultado)
     return resultado
+
+
+def autorizacion_cubre_cups(admision_id) -> bool:
+    """
+    True si la AUTORIZACIÓN actual de la admisión quedó OK en la revisión IA (trae los CUPS de la admisión).
+    No cuenta la que quedó OK sin validarse (contrato que no la exige, admisión anulada, anestesiología).
+    """
+    from gedocumental.models import RevisionIA
+    if not admision_id:
+        return False
+    ultima = (RevisionIA.objects.filter(AdmisionId=admision_id, TipoDocumento__iexact='AUTORIZACION',
+                                        IdArchivo__isnull=False)
+              .order_by('-IdRevision').values('TipoHallazgo', 'Descripcion').first())
+    return bool(ultima) and ultima['TipoHallazgo'] == 'OK' and 'no se valida' not in (ultima['Descripcion'] or '').lower()
 
 
 def _registrar_revision(archivo_obj, resultado: dict) -> None:

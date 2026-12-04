@@ -39,6 +39,7 @@ from gedocumental.services.ai_revision import (
     sin_grupo_inicial,
 )
 from gedocumental.services.documentos_requeridos import datos_admisiones, documento_no_exigido
+from gedocumental.services.ai_revision import _solo_motivo_procedimiento, autorizacion_cubre_cups
 
 logger = logging.getLogger(__name__)
 
@@ -651,6 +652,11 @@ def reverificar_hallazgos_sin_ia(admision=None, tipo_documento=None, aplicar=Tru
                 # El contrato no exige ese documento en esta admisión: lo cargado ahí no se valida (caso 16218)
                 decision = (DESCARTADO, f"El contrato no exige {h.TipoDocumento.upper()} para esta admisión; "
                                         "lo cargado no se valida.")
+            elif ((h.TipoDocumento or '').upper() == 'ORDEN' and _solo_motivo_procedimiento(h.Descripcion)
+                  and autorizacion_cubre_cups(h.AdmisionId)):
+                # La autorización pesa más que la orden: trae el CUPS de la admisión (caso 38688)
+                decision = (DESCARTADO, "La autorización trae el CUPS de la admisión; el CUPS distinto de la orden "
+                                        "no es hallazgo.")
         releer = (decision is None and necesita_pdf(h.TipoDocumento, h.Descripcion)
                   and (forzar_pdf or h.FechaReverificacion is None or h.FechaReverificacion < limite_relectura)
                   and time.monotonic() - inicio < max_segundos_pdf)
