@@ -3261,3 +3261,10 @@ class MensajeConsultaMismaEspecialidadTests(SimpleTestCase):
             {'cups': ['890374 - CONSULTA DE CONTROL O DE SEGUIMIENTO POR ESPECIALISTA EN NEUROLOGIA (cant. 1)']})
         self.assertIn('La orden trae: 890274', d)
         self.assertNotIn('890382', d)
+
+
+class RepararIConTildeTests(SimpleTestCase):
+    def test_i_con_tilde_que_llega_como_signo(self):
+        from gedocumental.services.ai_revision import _reparar_texto
+        self.assertEqual(_reparar_texto('ESPECIALISTA EN NEUROLOGÃ?A'), 'ESPECIALISTA EN NEUROLOGÍA')
+        self.assertEqual(_reparar_texto('MEDICINA FÃ\u008dSICA Y REHABILITACIÃ“N'), 'MEDICINA FÍSICA Y REHABILITACIÓN')

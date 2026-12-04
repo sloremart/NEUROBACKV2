@@ -214,6 +214,8 @@ def _reparar_texto(texto) -> str:
     """
     if not texto or not any(c in texto for c in ('Ã', 'Â')):
         return texto or ''
+    # 'Í' es C3 8D en UTF-8 y el 8D no existe en Windows-1252: llega como 'Ã?' ("NEUROLOGÃ?A", caso 38688)
+    texto = re.sub(r'Ã\?(?=[A-Za-zÃ ]|$)', 'Ã', texto)
     crudo = bytearray()
     for ch in texto:
         if ord(ch) < 256:
