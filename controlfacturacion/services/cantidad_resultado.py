@@ -137,6 +137,22 @@ def leer(ruta: str) -> dict:
     return de_respuesta(datos)
 
 
+def estudios_electro(estudios) -> set:
+    """Admisiones (de las dadas) que facturan electrodiagnóstico en SIESA (sin cargos revertidos)."""
+    from django.db import connections
+    ids = sorted({int(e) for e in estudios if e})
+    salida = set()
+    with connections['zeussalud'].cursor() as cur:
+        for i in range(0, len(ids), 1000):
+            cur.execute(
+                f"""SELECT DISTINCT estudio FROM sis_deta
+                    WHERE estudio IN ({', '.join(str(x) for x in ids[i:i + 1000])})
+                      AND ISNULL(ItemRevertido, 0) = 0
+                      AND LEFT(LTRIM(cod_servicio), 6) IN ({', '.join(f"'{c}'" for c in CUPS_ELECTRO)})""")
+            salida |= {int(r[0]) for r in cur.fetchall()}
+    return salida
+
+
 def procesar(estudios, forzar: bool = False, progreso=None) -> dict:
     """Lee las cantidades de los RESULTADOS de esas admisiones (las de electrodiagnóstico) que faltan."""
     from gedocumental.models import ArchivoFacturacion

@@ -101,6 +101,12 @@ class Command(BaseCommand):
         c = mres.procesar(estudios)
         self.stdout.write(f"Médico del resultado: {c['leidos']} leídos ahora, {c['sin_medico']} sin médico "
                           f"identificado, {c['errores']} errores")
+        # Electrodiagnóstico: nervios / extremidades que trae el resultado (auditoría de honorarios, se paga por
+        # cantidad). Solo los archivos que no se han leído
+        from controlfacturacion.services import cantidad_resultado as cres
+        c = cres.procesar(cres.estudios_electro(estudios))
+        self.stdout.write(f"Cantidad del resultado (electrodiagnóstico): {c['leidos']} leídos ahora, "
+                          f"{c['errores']} errores")
 
     @staticmethod
     def _desde(ventana):
