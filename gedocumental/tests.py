@@ -3248,6 +3248,23 @@ class OcrDudosoTests(SimpleTestCase):
         self.assertEqual(r['tipo'], 'INFORMACION')
         self.assertEqual(llamar.call_count, 1)
 
+    def test_numero_de_documento_incorrecto_tambien_se_revisa_con_la_imagen(self):
+        """Caso 39651: escaneo con capa de texto; el número manuscrito junto a la firma se tomó como documento."""
+        from gedocumental.services import ai_revision
+        doc = {"tipo": "INFORMACION", "tokens": [10, 1], "llamadas": 1, "paciente_coincide": "DOCUMENTO_INCORRECTO",
+               "descripcion": "Número de documento incorrecto: documento '1234560', admisión 'PT 1234567'."}
+        with mock.patch.object(ai_revision, '_leer_documento', return_value=('texto OCR ' * 20, [])), \
+                mock.patch.object(ai_revision, '_leer_pdf', return_value=('texto OCR ' * 20, ['img'])), \
+                mock.patch.object(ai_revision, '_pdf_escaneado', return_value=True), \
+                mock.patch.object(ai_revision, '_enderezar', side_effect=lambda imgs: imgs), \
+                mock.patch.object(ai_revision, '_llamar_openai',
+                                  side_effect=[doc, dict(self.OK)]) as llamar:
+            r = ai_revision.analizar_documento('/x/39651A.pdf', 'AUTORIZACION',
+                                               {'paciente': 'CARLOS PRUEBA FICTICIO', 'identificacion': 'PT 1234567'})
+        self.assertEqual(llamar.call_count, 2)
+        self.assertEqual(llamar.call_args_list[1].args[0], '')
+        self.assertEqual(r['tipo'], 'OK')
+
 
 class MensajeConsultaMismaEspecialidadTests(SimpleTestCase):
     """Caso 38688: el mensaje muestra la consulta de la misma especialidad, no la de código más parecido."""

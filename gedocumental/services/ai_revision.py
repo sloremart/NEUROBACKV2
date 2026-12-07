@@ -1457,7 +1457,10 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
             and resultado["tipo"] != "OK" and not (texto or '').strip()
             and str(resultado.get("manuscrito") or '').strip().upper() != 'SI'):
         id_adm = re.sub(r'\D', '', datos_admision.get('identificacion') or '')
-        nombre, ids_impresos, tokens = _releer_nombre(client, modelo, imagenes)
+        # gpt-4o: separa mejor lo impreso de lo manuscrito y en imágenes cuesta menos tokens que el modelo base
+        modelo_impresos = (getattr(settings, 'OPENAI_MODEL_FIRMA', '') or os.environ.get('OPENAI_MODEL_FIRMA', '')
+                           or MODELO_FIRMA)
+        nombre, ids_impresos, tokens = _releer_nombre(client, modelo_impresos, imagenes)
         resultado["tokens"] = [a + b for a, b in zip(resultado["tokens"], tokens)]
         resultado["llamadas"] = resultado.get("llamadas", 1) + 1
         logger.info("%s: relectura de documentos impresos %s (admisión %s)", tipo_documento, ids_impresos, id_adm)
@@ -3137,8 +3140,11 @@ def analizar_documento(ruta_absoluta: str, tipo_documento: str, datos_admision: 
     sin_datos = descripcion.startswith("Paciente no corresponde: el documento no contiene")
     # Escaneo con OCR del escáner MAL hecho (hoja de lado, caso 39229: el texto trae otro nombre): con un
     # hallazgo de nombre se revisa la IMAGEN (enderezada) sin ese texto, que no es confiable
+    # También "Número de documento incorrecto" (caso 39651: escaneo con capa de texto; la IA toma el número escrito
+    # a mano junto a la firma y la relectura de los números impresos solo corre sobre la imagen)
     ocr_dudoso = (not sin_datos and descripcion.startswith(("Nombre del usuario incorrecto",
-                                                             "Paciente no corresponde: documento"))
+                                                             "Paciente no corresponde: documento",
+                                                             "Número de documento incorrecto"))
                   and ruta_absoluta.lower().endswith('.pdf') and _pdf_escaneado(ruta_absoluta))
     if (not imagenes and texto and ruta_absoluta.lower().endswith('.pdf') and (sin_datos or ocr_dudoso)):
         tipo = (tipo_documento or '').upper()
