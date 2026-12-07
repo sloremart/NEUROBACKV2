@@ -722,6 +722,15 @@ class CantidadCeroLeidaTests(SimpleTestCase):
         self.assertFalse(_cantidad_cero_leida("Autorización vencida; cantidad autorizada es 0."))
         self.assertFalse(_cantidad_cero_leida("La autorización no cubre el CUPS 879420 (documento trae 879410)."))
 
+    def test_cero_lo_que_no_cubre_la_admision(self):
+        """Caso 40143: validador Sanitas, tabla 'Cantidad 1'; la IA leyó 0 y lo explicó con 'lo que no cubre'."""
+        from gedocumental.services.ai_revision import _cantidad_cero_leida
+        self.assertTrue(_cantidad_cero_leida(
+            "Nombre del usuario correcto; procedimiento autorizado coincide con el de la admisión. Sin embargo, "
+            "la cantidad autorizada es 0, lo que no cubre la admisión que requiere 1."))
+        self.assertFalse(_cantidad_cero_leida("Cantidad autorizada es 2, lo que no cubre la admisión que requiere 3."))
+        self.assertFalse(_cantidad_cero_leida("Cantidad autorizada es 0; la autorización no cubre el CUPS 879420."))
+
 
 class ContrasteConAfirmacionesTests(SimpleTestCase):
     """Caso 35656: 'Nombre del usuario correcto; procedimiento coincide. Contraste en admisión es SIN y en documento
