@@ -3345,6 +3345,28 @@ class RelecturaDocumentoImpresoTests(SimpleTestCase):
         self.assertEqual(r['tipo'], 'INFORMACION')
         self.assertIn('Número de documento incorrecto', r['descripcion'])
 
+    def test_primero_la_parte_de_arriba_y_luego_la_hoja_completa(self):
+        """Arriba no lee el número (recorte); con la hoja completa sí. La autorización 'manuscrita' igual se relee."""
+        import json
+        from django.test import override_settings
+        from gedocumental.services import ai_revision
+        revision = {"nombre_documento": "PEDRO FICTICIO PRUEBA MORA", "identificacion_documento": "1234560",
+                    "paciente_coincide": "NO", "procedimientos_coinciden": "SI", "firma_paciente": "NO_APLICA",
+                    "manuscrito": "SI", "tipo": "INFORMACION", "descripcion": "Número de documento incorrecto"}
+
+        def respuesta(contenido):
+            return mock.MagicMock(choices=[mock.MagicMock(message=mock.MagicMock(content=json.dumps(contenido)))],
+                                  usage=mock.MagicMock(prompt_tokens=1000, completion_tokens=50))
+        client = mock.MagicMock()
+        client.chat.completions.create.side_effect = [
+            respuesta(revision), respuesta({"nombre": "", "identificaciones": []}),
+            respuesta({"nombre": "PEDRO FICTICIO PRUEBA MORA", "identificaciones": ["PT 1,234,567"]})]
+        with override_settings(OPENAI_API_KEY='x'), mock.patch('openai.OpenAI', return_value=client), \
+                mock.patch.object(ai_revision, '_parte_superior', return_value='arriba'):
+            r = ai_revision._llamar_openai('', ['img'], 'AUTORIZACION', self.ADM)
+        self.assertEqual(r['tipo'], 'OK')
+        self.assertEqual(client.chat.completions.create.call_count, 3)
+
 
 class AutorizacionesPorHojaTests(SimpleTestCase):
     """Caso 39860: dos autorizaciones FOMAG (una por hoja) del mismo CUPS con cantidad 1; Zeus factura 2."""

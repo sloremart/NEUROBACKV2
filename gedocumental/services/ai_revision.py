@@ -1455,14 +1455,25 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
     # quien firma, caso 39651: el número manuscrito de quien firma en vez del impreso). Se releen los números IMPRESOS
     if (imagenes and not _reintento and resultado.get("paciente_coincide") == "DOCUMENTO_INCORRECTO"
             and resultado["tipo"] != "OK" and not (texto or '').strip()
-            and str(resultado.get("manuscrito") or '').strip().upper() != 'SI'):
+            and ((tipo_documento or '').upper() != 'ORDEN'
+                 or str(resultado.get("manuscrito") or '').strip().upper() != 'SI')):
         id_adm = re.sub(r'\D', '', datos_admision.get('identificacion') or '')
         # gpt-4o: separa mejor lo impreso de lo manuscrito y en imágenes cuesta menos tokens que el modelo base
         modelo_impresos = (getattr(settings, 'OPENAI_MODEL_FIRMA', '') or os.environ.get('OPENAI_MODEL_FIRMA', '')
                            or MODELO_FIRMA)
-        nombre, ids_impresos, tokens = _releer_nombre(client, modelo_impresos, imagenes)
-        resultado["tokens"] = [a + b for a, b in zip(resultado["tokens"], tokens)]
-        resultado["llamadas"] = resultado.get("llamadas", 1) + 1
+        # Primero solo la parte de ARRIBA (datos impresos, sin la firma ni el número escrito a mano junto a ella);
+        # si ahí no está el documento de la admisión, la hoja completa
+        ids_impresos = []
+        for fuente in ([_parte_superior(i, 0.45) for i in imagenes], imagenes):
+            fuente = [i for i in fuente if i]
+            if not fuente:
+                continue
+            nombre, leidos, tokens = _releer_nombre(client, modelo_impresos, fuente)
+            resultado["tokens"] = [a + b for a, b in zip(resultado["tokens"], tokens)]
+            resultado["llamadas"] = resultado.get("llamadas", 1) + 1
+            ids_impresos = ids_impresos + leidos
+            if id_adm in ids_impresos:
+                break
         logger.info("%s: relectura de documentos impresos %s (admisión %s)", tipo_documento, ids_impresos, id_adm)
         if len(id_adm) >= 5 and id_adm in ids_impresos:
             otro_motivo = tipo_ia != "OK" and not _solo_motivo_paciente(descripcion_ia)
