@@ -574,3 +574,19 @@ class CantidadDocumentosTests(SimpleTestCase):
         self.assertEqual(cd.alerta('AUTORIZACION', {'estado': 'EXCEDE', 'cantidad': 4}, 8),
                          'Se factura 8 y la autorización soporta 4')
         self.assertIsNone(cd.alerta('ORDEN', {'estado': 'OK'}, 8))
+
+
+class PagaPorCantidadTests(SimpleTestCase):
+    def _t(self, **kw):
+        from types import SimpleNamespace
+        base = dict(tipo='FIJO', por_unidad=False, valor=1, descripcion='', grupo='ENTIDADES', cups='')
+        base.update(kw)
+        return SimpleNamespace(**base)
+
+    def test_reglas(self):
+        self.assertTrue(h.paga_por_cantidad(self._t(por_unidad=True), 'NEUROCONDUCCION (CADA NERVIO)'))
+        self.assertTrue(h.paga_por_cantidad(self._t(tipo='POR_PUNTO'), 'BLOQUEO'))
+        self.assertTrue(h.paga_por_cantidad(self._t(), 'MONITORIZACION ELECTROENCEFALOGRAFICA 12 HORAS'))
+        self.assertFalse(h.paga_por_cantidad(self._t(grupo='PARTICULAR'), 'POTENCIALES EVOCADOS'))
+        self.assertFalse(h.paga_por_cantidad(self._t(), 'RADIOGRAFIA DE RODILLA'))
+        self.assertFalse(h.paga_por_cantidad(self._t(tipo='PORCENTAJE'), 'RESONANCIA'))

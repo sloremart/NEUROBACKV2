@@ -359,19 +359,6 @@ def construir(periodo: str) -> dict:
             l['resultado'] = dict(l['resultado'], cantidad_resultado=n_res)
         elif l['tipo'] == 'SERVICIO' and mr and cres.es_electro(l['cod_servicio']) and l['estudio'] not in cant_res:
             l['resultado'] = dict(l['resultado'], cantidad_sin_leer=True)   # falta contar nervios / extremidades
-        l['soportes'] = None
-        if l['tipo'] == 'SERVICIO' and h.cups_base(l['cod_servicio']) != '998702':
-            exigidos = exigidos_adm.get(l['estudio'], set())
-            docs = docs_adm.get(l['estudio'], {})
-            l['soportes'] = {}
-            for tipo in cdoc.TIPOS:
-                # Contratos en que basta orden O autorización: la otra no se exige si una está cargada
-                exigido = tipo in exigidos or (f'{tipo}?' in exigidos and not any(docs.get(t) for t in cdoc.TIPOS))
-                est = cdoc.estado_linea(tipo, docs.get(tipo), l['cod_servicio'], l['cantidad'], exigido)
-                l['soportes'][tipo.lower()] = est
-                texto = cdoc.alerta(tipo, est, l['cantidad'])
-                if texto:
-                    alertas.append(texto)
 
         l['por_horas'] = False
         if l['tipo'] == 'AGENDA':
@@ -405,6 +392,23 @@ def construir(periodo: str) -> dict:
                 l['tarifa'] = _texto_tarifa(tarifa)
             else:
                 calculado, l['tarifa'] = Decimal(0), ''
+        # Honorario que se paga por cantidad (unidad, punto, hora, nervio...): la cantidad cobrada en SIESA debe
+        # estar soportada por la ORDEN y la AUTORIZACION de GE. Si se paga por estudio, la cantidad no cambia el pago
+        l['soportes'] = None
+        l['paga_por_cantidad'] = l['tipo'] == 'SERVICIO' and not l['por_horas'] and (
+            tarifa is True or (tarifa is not None and h.paga_por_cantidad(tarifa, l['descripcion'])))
+        if l['paga_por_cantidad']:
+            exigidos = exigidos_adm.get(l['estudio'], set())
+            docs = docs_adm.get(l['estudio'], {})
+            l['soportes'] = {}
+            for tipo in cdoc.TIPOS:
+                # Contratos en que basta orden O autorización: la otra no se exige si una está cargada
+                exigido = tipo in exigidos or (f'{tipo}?' in exigidos and not any(docs.get(t) for t in cdoc.TIPOS))
+                est = cdoc.estado_linea(tipo, docs.get(tipo), l['cod_servicio'], l['cantidad'], exigido)
+                l['soportes'][tipo.lower()] = est
+                texto = cdoc.alerta(tipo, est, l['cantidad'])
+                if texto:
+                    alertas.append(texto)
         if not l['factura'] and l['tipo'] != 'AGENDA':
             alertas.append('Sin factura en Zeus')
         d = decisiones.get(sid)
@@ -488,7 +492,7 @@ def _linea_json(l: dict) -> dict:
         'medico_agenda': l.get('medico_agenda', ''), 'categoria': l.get('categoria', 'PROCEDIMIENTOS'),
         'reasignado_por': l.get('reasignado_por', ''), 'medico_resultado': l.get('medico_resultado', ''),
         'resultado': l.get('resultado') or {'estado': 'NO_APLICA'},
-        'soportes': l.get('soportes'),
+        'soportes': l.get('soportes'), 'paga_por_cantidad': l.get('paga_por_cantidad', False),
     }
 
 

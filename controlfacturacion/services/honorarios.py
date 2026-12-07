@@ -501,6 +501,19 @@ def elegir_tarifa(tarifas_medico: list, cod_servicio: str, contrato: str,
     return None, [f"Sin tarifa para el grupo {grupo.lower()}"]
 
 
+def paga_por_cantidad(tarifa, descripcion: str = '') -> bool:
+    """
+    True si el honorario de la línea depende de la cantidad (como en calcular_honorario): por punto, por unidad,
+    monitorización / potenciales / infiltraciones (no particular) y doppler (la cantidad elige uni/bilateral).
+    """
+    if tarifa.tipo in ('PORCENTAJE', 'ESCALONADO'):
+        return False
+    if tarifa.tipo == 'POR_PUNTO' or tarifa.por_unidad or es_doppler(tarifa):
+        return True
+    texto = plano(f"{descripcion} {getattr(tarifa, 'descripcion', '')}")
+    return bool(re.search(POR_CANTIDAD, texto)) and getattr(tarifa, 'grupo', '') != 'PARTICULAR'
+
+
 def calcular_honorario(tarifa, cantidad, valor_facturado, procedimientos_admision: int = 1,
                        descripcion: str = '') -> tuple[Decimal, list[str]]:
     """Honorario de una línea con su tarifa. Devuelve (valor, alertas)."""
