@@ -1407,6 +1407,25 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
                 resultado.update(tipo="OK", descripcion="Documento correcto", ajuste_cantidad=True,
                                  cantidad_anotada="; ".join(str(n) for n in sorted({x for x in numeros if x > 1})))
 
+    # Varias AUTORIZACIONES en el PDF (una por hoja) del mismo CUPS, cada una con cantidad 1: la IA las junta en una
+    # sola (caso 39860: FOMAG, dos órdenes distintas de 952303 cantidad 1; Zeus 2). Se lee cada hoja por separado
+    # (número de autorización, CUPS y cantidad) y el sistema suma las autorizaciones DISTINTAS de cada CUPS
+    if ((tipo_documento or '').upper() == 'AUTORIZACION' and len(imagenes or []) >= 2 and not _reintento
+            and resultado["tipo"] != "OK" and resultado.get("paciente_coincide") != "NO"
+            and (resultado.get("ajuste_cantidad_cups") or _solo_motivo_cantidad(resultado.get("descripcion")))):
+        por_hoja, tokens = _releer_autorizaciones_por_hoja(imagenes)
+        resultado["tokens"] = [a + b for a, b in zip(resultado.get("tokens") or [0, 0], tokens)]
+        sumadas = _sumar_autorizaciones(por_hoja)
+        zeus = {}
+        for c, n in _cantidades_por_cups(datos_admision).items():
+            zeus[c.split('-')[0]] = zeus.get(c.split('-')[0], 0) + n
+        logger.info("AUTORIZACION: lectura por hoja %s -> %s (Zeus %s)", por_hoja, sumadas, zeus)
+        if zeus and all(sumadas.get(c, 0) >= n for c, n in zeus.items()):
+            logger.info("AUTORIZACION: las autorizaciones del PDF suman lo de Zeus, se descarta '%s'",
+                        resultado.get("descripcion"))
+            resultado.update(tipo="OK", descripcion="Documento correcto", ajuste_cantidad=True,
+                             cantidades_documento='; '.join(f"{c}:{n}" for c, n in sumadas.items()))
+
     # La autorización trae MÁS cantidad que la admisión y la ORDEN pide lo mismo que la admisión: el error es de
     # la autorización y la admisión está bien (caso 36734: autorización 883101 x2, orden y admisión x1)
     if ((tipo_documento or '').upper() == 'AUTORIZACION' and resultado["tipo"] != "OK"
@@ -3286,6 +3305,69 @@ def _enderezar(imagenes: list[str]) -> list[str]:
             logger.warning("No se pudo enderezar la hoja: %s", exc)
             salida.append(img)
     return salida
+
+
+PROMPT_AUTORIZACION_HOJA = (
+    "Esta imagen es UNA hoja de una autorización de servicios de salud. Transcribe el NÚMERO de la autorización "
+    "(\"Número de Orden\", \"Número de autorización\", \"N° Consecutivo\" o similar; solo dígitos) y, para CADA "
+    "procedimiento autorizado, su código CUPS (6 caracteres) y la cantidad (columna Cantidad; si al pie hay una "
+    "anotación \"CANTIDAD N\", usa N). Si la hoja no es una autorización, procedimientos = []. Responde en JSON: "
+    "{\"numero\": \"<dígitos>\", \"procedimientos\": [{\"cups\": \"<código>\", \"cantidad\": <número>}]}"
+)
+
+
+def _releer_autorizaciones_por_hoja(imagenes: list[str]) -> tuple[list, list]:
+    """
+    Lee cada hoja por separado (gpt-4o: ~1.000 tokens por hoja en alta resolución). Devuelve
+    ([(hoja, numero, cups, cantidad)], [tokens]).
+    """
+    from openai import OpenAI
+    api_key = getattr(settings, 'OPENAI_API_KEY', '') or os.environ.get('OPENAI_API_KEY', '')
+    modelo = getattr(settings, 'OPENAI_MODEL_FIRMA', '') or os.environ.get('OPENAI_MODEL_FIRMA', '') or MODELO_FIRMA
+    filas, total = [], [0, 0]
+    for hoja, img in enumerate(imagenes, start=1):
+        try:
+            respuesta = OpenAI(api_key=api_key).chat.completions.create(
+                model=modelo,
+                messages=[{"role": "system", "content": PROMPT_AUTORIZACION_HOJA},
+                          {"role": "user", "content": [
+                              {"type": "text", "text": "Hoja de la autorización: ver imagen adjunta."},
+                              {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img}",
+                                                                  "detail": "high"}}]}],
+                response_format={"type": "json_object"},
+                max_tokens=200,
+                temperature=0,
+                timeout=60,
+            )
+            uso = getattr(respuesta, 'usage', None)
+            total = [total[0] + int(getattr(uso, 'prompt_tokens', 0) or 0),
+                     total[1] + int(getattr(uso, 'completion_tokens', 0) or 0)]
+            datos = json.loads(respuesta.choices[0].message.content or '{}')
+        except Exception as exc:
+            logger.warning("No se pudo leer la hoja %s de la autorización: %s", hoja, exc)
+            continue
+        numero = re.sub(r'\D', '', str(datos.get("numero") or ''))
+        for p in datos.get("procedimientos") or []:
+            m = re.search(r'\d{5}[0-9A-Z]', str((p or {}).get("cups") or '').upper())
+            n = re.search(r'\d{1,3}', str((p or {}).get("cantidad") or ''))
+            if m and n:
+                filas.append((hoja, numero, m.group(0), int(n.group(0))))
+    return filas, total
+
+
+def _sumar_autorizaciones(filas: list) -> dict:
+    """
+    {cups: cantidad} sumando las autorizaciones DISTINTAS: la misma autorización (mismo número) en dos hojas no se
+    suma dos veces; sin número legible, cada hoja cuenta como una autorización.
+    """
+    vistas, suma = set(), {}
+    for hoja, numero, cups, cantidad in filas:
+        clave = (numero or f'hoja{hoja}', cups)
+        if clave in vistas:
+            continue
+        vistas.add(clave)
+        suma[cups] = suma.get(cups, 0) + cantidad
+    return suma
 
 
 PROMPT_FIRMA = (

@@ -3327,3 +3327,41 @@ class RelecturaDocumentoImpresoTests(SimpleTestCase):
         r = self._llamar(["1234560"])
         self.assertEqual(r['tipo'], 'INFORMACION')
         self.assertIn('Número de documento incorrecto', r['descripcion'])
+
+
+class AutorizacionesPorHojaTests(SimpleTestCase):
+    """Caso 39860: dos autorizaciones FOMAG (una por hoja) del mismo CUPS con cantidad 1; Zeus factura 2."""
+    ADM = dict(ADMISION, cups=['952303 - POTENCIALES EVOCADOS VISUALES (cant. 2)'])
+
+    def test_suma_autorizaciones_distintas(self):
+        from gedocumental.services.ai_revision import _sumar_autorizaciones
+        self.assertEqual(_sumar_autorizaciones([(1, '111', '952303', 1), (2, '222', '952303', 1)]), {'952303': 2})
+        # La misma autorización en dos hojas no se suma dos veces
+        self.assertEqual(_sumar_autorizaciones([(1, '111', '952303', 1), (2, '111', '952303', 1)]), {'952303': 1})
+        # Sin número legible, cada hoja es una autorización
+        self.assertEqual(_sumar_autorizaciones([(1, '', '952303', 1), (2, '', '952303', 1)]), {'952303': 2})
+
+    def _llamar(self, por_hoja):
+        import json
+        from django.test import override_settings
+        from gedocumental.services import ai_revision
+        revision = {"nombre_documento": ADMISION['paciente'], "identificacion_documento": "",
+                    "paciente_coincide": "SI", "procedimientos_coinciden": "SI", "firma_paciente": "NO_APLICA",
+                    "tipo": "OK", "descripcion": "Documento correcto", "cantidades_documento": "952303:1"}
+
+        def respuesta(contenido):
+            return mock.MagicMock(choices=[mock.MagicMock(message=mock.MagicMock(content=json.dumps(contenido)))],
+                                  usage=mock.MagicMock(prompt_tokens=100, completion_tokens=10))
+        client = mock.MagicMock()
+        client.chat.completions.create.side_effect = [respuesta(revision)] + [respuesta({})] * 10
+        with override_settings(OPENAI_API_KEY='x'), mock.patch('openai.OpenAI', return_value=client), \
+                mock.patch.object(ai_revision, '_releer_autorizaciones_por_hoja', return_value=(por_hoja, [5, 1])):
+            return ai_revision._llamar_openai('', ['hoja1', 'hoja2'], 'AUTORIZACION', self.ADM)
+
+    def test_dos_autorizaciones_cubren_zeus(self):
+        r = self._llamar([(1, '111', '952303', 1), (2, '222', '952303', 1)])
+        self.assertEqual(r['tipo'], 'OK')
+
+    def test_una_sola_autorizacion_mantiene_hallazgo(self):
+        r = self._llamar([(1, '111', '952303', 1), (2, '111', '952303', 1)])
+        self.assertEqual(r['tipo'], 'AUTORIZACION')
