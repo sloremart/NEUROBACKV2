@@ -1415,10 +1415,10 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
             and (resultado.get("ajuste_cantidad_cups") or _solo_motivo_cantidad(resultado.get("descripcion")))):
         por_hoja, tokens = _releer_autorizaciones_por_hoja(imagenes)
         resultado["tokens"] = [a + b for a, b in zip(resultado.get("tokens") or [0, 0], tokens)]
-        sumadas = _sumar_autorizaciones(por_hoja)
         zeus = {}
         for c, n in _cantidades_por_cups(datos_admision).items():
             zeus[c.split('-')[0]] = zeus.get(c.split('-')[0], 0) + n
+        sumadas = _sumar_autorizaciones([(h, num, _cups_de_zeus(c, zeus), n) for h, num, c, n in por_hoja])
         logger.info("AUTORIZACION: lectura por hoja %s -> %s (Zeus %s)", por_hoja, sumadas, zeus)
         if zeus and all(sumadas.get(c, 0) >= n for c, n in zeus.items()):
             logger.info("AUTORIZACION: las autorizaciones del PDF suman lo de Zeus, se descarta '%s'",
@@ -3309,7 +3309,8 @@ def _enderezar(imagenes: list[str]) -> list[str]:
 
 PROMPT_AUTORIZACION_HOJA = (
     "Esta imagen es UNA hoja de una autorización de servicios de salud. Transcribe el NÚMERO de la autorización "
-    "(\"Número de Orden\", \"Número de autorización\", \"N° Consecutivo\" o similar; solo dígitos) y, para CADA "
+    "(\"Número de Orden\", \"Número de autorización\" o similar, en el ENCABEZADO; solo dígitos; NO el teléfono, el "
+    "NIT, el código de habilitación ni la identificación) y, para CADA "
     "procedimiento autorizado, su código CUPS (6 caracteres) y la cantidad (columna Cantidad; si al pie hay una "
     "anotación \"CANTIDAD N\", usa N). Si la hoja no es una autorización, procedimientos = []. Responde en JSON: "
     "{\"numero\": \"<dígitos>\", \"procedimientos\": [{\"cups\": \"<código>\", \"cantidad\": <número>}]}"
@@ -3332,7 +3333,7 @@ def _releer_autorizaciones_por_hoja(imagenes: list[str]) -> tuple[list, list]:
                 messages=[{"role": "system", "content": PROMPT_AUTORIZACION_HOJA},
                           {"role": "user", "content": [
                               {"type": "text", "text": "Hoja de la autorización: ver imagen adjunta."},
-                              {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img}",
+                              {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_parte_superior(img, 0.6) or img}",
                                                                   "detail": "high"}}]}],
                 response_format={"type": "json_object"},
                 max_tokens=200,
@@ -3353,6 +3354,15 @@ def _releer_autorizaciones_por_hoja(imagenes: list[str]) -> tuple[list, list]:
             if m and n:
                 filas.append((hoja, numero, m.group(0), int(n.group(0))))
     return filas, total
+
+
+def _cups_de_zeus(cups: str, zeus) -> str:
+    """El CUPS leído con UN dígito distinto de un CUPS de la admisión (y que no es otro de ella) se toma como ese
+    (caso 39860: '952203' leído por '952303')."""
+    if cups in zeus:
+        return cups
+    parecidos = [z for z in zeus if len(z) == len(cups) and sum(a != b for a, b in zip(z, cups)) == 1]
+    return parecidos[0] if len(parecidos) == 1 else cups
 
 
 def _sumar_autorizaciones(filas: list) -> dict:

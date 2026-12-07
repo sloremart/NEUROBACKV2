@@ -3365,3 +3365,13 @@ class AutorizacionesPorHojaTests(SimpleTestCase):
     def test_una_sola_autorizacion_mantiene_hallazgo(self):
         r = self._llamar([(1, '111', '952303', 1), (2, '111', '952303', 1)])
         self.assertEqual(r['tipo'], 'AUTORIZACION')
+
+
+class CupsDeZeusTests(SimpleTestCase):
+    def test_un_digito_distinto_es_el_de_zeus(self):
+        from gedocumental.services.ai_revision import _cups_de_zeus
+        self.assertEqual(_cups_de_zeus('952203', {'952303': 2}), '952303')
+        self.assertEqual(_cups_de_zeus('952303', {'952303': 2}), '952303')
+        self.assertEqual(_cups_de_zeus('881203', {'952303': 2}), '881203')
+        # Ambiguo (parecido a dos de la admisión): no se cambia
+        self.assertEqual(_cups_de_zeus('952203', {'952303': 1, '952213': 1}), '952203')
