@@ -159,7 +159,7 @@ def _hora_24(hora: str, meridiano: str) -> str:
 def _cruzar_citas(data: list) -> list:
     """
     Cruza cada orden con la agenda de ZeusSalud por documento + CUPS, considerando SOLO las citas
-    posteriores al momento en que se generó la orden (la cita donde se ordenó no cuenta).
+    de días posteriores al de la orden (la cita donde se ordenó no cuenta).
     Primero busca el CUPS exacto (891901-12 con 891901-12); si no hay, por el código base (891901).
     - Hay cita posterior pendiente (hoy en adelante) → TieneCita=True y FechaCita='YYYY-MM-DD HH:MM' (la más próxima).
     - Solo hay citas posteriores ya pasadas → la orden ya se atendió: se quita del listado.
@@ -200,10 +200,12 @@ def _cruzar_citas(data: list) -> list:
     for item in data:
         doc = str(item["Documento"] or "").replace(" ", "")
         cups = str(item["Cups"] or "").strip()
-        fecha_orden = str(item.get("Fecha") or "").strip()[:16]
+        # Solo citas de días posteriores al de la orden: la consulta donde se ordenó suele tener
+        # hora agendada igual o posterior a la de la orden (el paciente entra antes), así que la hora no sirve.
+        dia_orden = str(item.get("Fecha") or "").strip()[:10]
 
         def posteriores(lista):
-            return [c for c in (lista or []) if c[0] > fecha_orden]
+            return [c for c in (lista or []) if c[0][:10] > dia_orden]
 
         relevantes = posteriores(citas["exacto"].get((doc, cups)))
         if not relevantes:
