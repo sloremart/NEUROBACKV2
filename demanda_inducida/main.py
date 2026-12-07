@@ -23,6 +23,9 @@ SMTP_USER = os.getenv("SMTP_USER", "correo@tudominio.com")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 EMAIL_TO = os.getenv("EMAIL_TO", "destinatario@tudominio.com")
 DASHBOARD_URL = os.getenv("DASHBOARD_URL", "http://localhost:5000")
+# Permite apagar el correo sin tocar código (ENVIAR_CORREO=0 en el .env)
+ENVIAR_CORREO = os.getenv("ENVIAR_CORREO", "1").strip().lower() not in ("0", "false", "no")
+SMTP_TIMEOUT = int(os.getenv("SMTP_TIMEOUT", "15"))
 
 # Ruta de la base de datos local SQLite para históricos
 if os.path.exists('/app/data'):
@@ -157,7 +160,7 @@ def send_email(paciente_data):
     
     msg.attach(MIMEText(html_content, 'html'))
     
-    with smtplib.SMTP(SMTP_SERVER, SMTP_PORT) as server:
+    with smtplib.SMTP(SMTP_SERVER, SMTP_PORT, timeout=SMTP_TIMEOUT) as server:
         server.starttls()
         server.login(SMTP_USER, SMTP_PASSWORD)
         server.send_message(msg)
@@ -211,7 +214,11 @@ def process_queue():
         """
         safe_execute(cursor_sql, query)
         rows = cursor_sql.fetchall()
-        
+
+        # Si el correo falla una vez en esta vuelta, no se reintenta con las demás órdenes:
+        # un SMTP caído o bloqueado no debe frenar el guardado de las órdenes.
+        correo_disponible = ENVIAR_CORREO
+
         for row in rows:
             # El ID será una combinación del número de orden y el CUPS para que sea único
             record_id = row.IdUnico
@@ -245,12 +252,16 @@ def process_queue():
             
             try:
                 print(f"Nueva Orden Detectada! ID {row.NumeroOrden} para {paciente_data['NombresPaciente']}...")
-                try:
-                    send_email(paciente_data)
-                    estado_correo = 'NOTIFICADO'
-                except Exception as mail_e:
-                    print(f"Error de correo para {row.NumeroOrden}: {mail_e}")
-                    estado_correo = 'ERROR_CORREO'
+                if not correo_disponible:
+                    estado_correo = 'ERROR_CORREO' if ENVIAR_CORREO else 'SIN_CORREO'
+                else:
+                    try:
+                        send_email(paciente_data)
+                        estado_correo = 'NOTIFICADO'
+                    except Exception as mail_e:
+                        print(f"Error de correo para {row.NumeroOrden}: {mail_e} (se omite el correo en el resto de esta vuelta)")
+                        estado_correo = 'ERROR_CORREO'
+                        correo_disponible = False
                 
                 # Guardar en base de datos historica SIEMPRE para que avance y no se quede en un bucle infinito
                 save_to_local_history(paciente_data, estado_correo)
