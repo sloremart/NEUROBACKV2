@@ -590,3 +590,16 @@ class PagaPorCantidadTests(SimpleTestCase):
         self.assertFalse(h.paga_por_cantidad(self._t(grupo='PARTICULAR'), 'POTENCIALES EVOCADOS'))
         self.assertFalse(h.paga_por_cantidad(self._t(), 'RADIOGRAFIA DE RODILLA'))
         self.assertFalse(h.paga_por_cantidad(self._t(tipo='PORCENTAJE'), 'RESONANCIA'))
+
+
+class NeuroPorExtremidadTests(SimpleTestCase):
+    def test_chona_por_extremidad(self):
+        self.assertEqual(h.cantidad_a_pagar(19, '891509-8', 8), 2)
+        self.assertEqual(h.cantidad_a_pagar(19, '891509-16', 16), 4)
+        self.assertEqual(h.cantidad_a_pagar(19, '891509-4', 4), 1)
+        self.assertEqual(h.cantidad_a_pagar(19, '891509', 6), 2)
+        self.assertEqual(h.cantidad_a_pagar(19, '891509-8', 1), 1)
+        self.assertEqual(h.cantidad_a_pagar(19, '930860', 2), 2)
+
+    def test_otros_medicos_por_nervio(self):
+        self.assertEqual(h.cantidad_a_pagar(10, '891509-8', 8), 8)

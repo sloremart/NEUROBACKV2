@@ -501,6 +501,22 @@ def elegir_tarifa(tarifas_medico: list, cod_servicio: str, contrato: str,
     return None, [f"Sin tarifa para el grupo {grupo.lower()}"]
 
 
+# Neuroconducción (891509) que se paga POR EXTREMIDAD y no por nervio: SIESA factura los nervios (4 por extremidad:
+# 891509-8 x8 = 2 extremidades) y el médico cobra una neuroconducción por extremidad, como la EMG. Dr. Willington
+# Chona (cod 19), confirmado por el usuario 2026-12-07 (sus facturas FE114/FE115 de octubre: 380 EMG y 380 VCN).
+NEURO_POR_EXTREMIDAD = {19}
+NERVIOS_POR_EXTREMIDAD = 4
+
+
+def cantidad_a_pagar(cod_medico, cod_servicio, cantidad) -> float:
+    """Cantidad sobre la que se paga el honorario (la de SIESA, salvo la neuroconducción por extremidad)."""
+    import math
+    cantidad = float(cantidad or 1)
+    if cups_base(cod_servicio) == '891509' and cod_medico in NEURO_POR_EXTREMIDAD:
+        return float(max(1, math.ceil(cantidad / NERVIOS_POR_EXTREMIDAD)))
+    return cantidad
+
+
 def paga_por_cantidad(tarifa, descripcion: str = '') -> bool:
     """
     True si el honorario de la línea depende de la cantidad (como en calcular_honorario): por punto, por unidad,

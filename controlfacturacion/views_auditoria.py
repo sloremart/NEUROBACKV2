@@ -386,10 +386,16 @@ def construir(periodo: str) -> dict:
                 if not n_proc:
                     # Sedación sola en su admisión: cuentan los procedimientos del paciente ese día
                     n_proc = len(por_paciente_dia.get((l['documento'], str(l['fecha'])[:10]), ()))
-                calculado, alertas_c = h.calcular_honorario(tarifa, l['cantidad'], l['valor_facturado'],
+                # Neuroconducción por extremidad (Dr. Chona): SIESA trae nervios, se paga por extremidad
+                l['cantidad_pago'] = h.cantidad_a_pagar(l['cod_medico'], l['cod_servicio'], l['cantidad'])
+                calculado, alertas_c = h.calcular_honorario(tarifa, l['cantidad_pago'], l['valor_facturado'],
                                                             n_proc, l['descripcion'])
                 alertas += alertas_c
                 l['tarifa'] = _texto_tarifa(tarifa)
+                if l['cantidad_pago'] != float(l['cantidad'] or 1):
+                    l['tarifa'] = (l['tarifa'].replace(' por unidad', '') + f" por extremidad ({int(l['cantidad'])} "
+                                   f"nervios = {int(l['cantidad_pago'])} extremidad"
+                                   f"{'es' if l['cantidad_pago'] != 1 else ''})")
             else:
                 calculado, l['tarifa'] = Decimal(0), ''
         # Honorario que se paga por cantidad (unidad, punto, hora, nervio...): la cantidad cobrada en SIESA debe
@@ -492,6 +498,7 @@ def _linea_json(l: dict) -> dict:
         'medico_agenda': l.get('medico_agenda', ''), 'categoria': l.get('categoria', 'PROCEDIMIENTOS'),
         'reasignado_por': l.get('reasignado_por', ''), 'medico_resultado': l.get('medico_resultado', ''),
         'resultado': l.get('resultado') or {'estado': 'NO_APLICA'},
+        'cantidad_pago': l.get('cantidad_pago', l['cantidad']),
         'soportes': l.get('soportes'), 'paga_por_cantidad': l.get('paga_por_cantidad', False),
     }
 
@@ -847,7 +854,7 @@ def exportar(request):
             else:
                 valor = 'Incluida en agenda' if l['por_horas'] else float(l['honorario'])
                 examen = f"{l['cod_servicio']} {l['descripcion']}"
-            fila = [l['documento'], n, l['fecha'], l['paciente'], examen, l['cantidad'], valor]
+            fila = [l['documento'], n, l['fecha'], l['paciente'], examen, l.get('cantidad_pago', l['cantidad']), valor]
             if por_horas:
                 fila += [l.get('_hora_cita') or '', l.get('_atendida') or '']
             for c, v in enumerate(fila, start=1):
@@ -892,7 +899,8 @@ def _columnas_fisiatria(l) -> list[tuple[int, Decimal]]:
     base = h.cups_base(l['cod_servicio'])
     col = next((i for i, (_, cups) in enumerate(COLUMNAS_FISIATRIA) if base in cups), None)
     if col is not None:
-        return [(col, Decimal(str(l['cantidad'] or 1)))]
+        # La neuroconducción por extremidad va en extremidades (lo que se paga), no en nervios
+        return [(col, Decimal(str(l.get('cantidad_pago') or l['cantidad'] or 1)))]
     # Paquete particular: "PAQUETE 2 ELECTROMIOGRAFIAS + 2 NEUROCONDUCCIONES"
     texto = h.plano(l['descripcion'])
     if 'PAQUETE' in texto:
