@@ -156,20 +156,33 @@ def _hora_24(hora: str, meridiano: str) -> str:
     return f"{h:02d}:{m:02d}"
 
 
+_ESTADOS_ATENDIDA = {"A", "CC"}   # A atendida, CC con admisión
+_ESTADOS_CANCELADA = {"C", "X"}
+
+
+def _estado_cita_texto(estado: str, pasada: bool) -> str:
+    if estado in _ESTADOS_ATENDIDA:
+        return "Atendida"
+    if estado in _ESTADOS_CANCELADA:
+        return "Cancelada"
+    return "No asistió" if pasada else "Pendiente"
+
+
 def _cruzar_citas(data: list) -> list:
     """
     Cruza cada orden con la agenda de ZeusSalud por documento + CUPS, considerando SOLO las citas
     de días posteriores al de la orden (la cita donde se ordenó no cuenta).
     Primero busca el CUPS exacto (891901-12 con 891901-12); si no hay, por el código base (891901).
+    - Alguna cita posterior atendida (estado A / CC) → la orden ya se atendió: se quita del listado.
     - Hay cita posterior pendiente (hoy en adelante) → TieneCita=True y FechaCita='YYYY-MM-DD HH:MM' (la más próxima).
-    - Solo hay citas posteriores ya pasadas → la orden ya se atendió: se quita del listado.
-    - Sin citas posteriores → se muestra sin cita.
+    - CitasSiesa: todas las citas posteriores del CUPS con su estado (Pendiente, Cancelada, No asistió),
+      para que se vea el historial aunque la cita se haya cancelado o el paciente no haya llegado.
     Si la consulta falla se registra el error y se devuelven los datos sin el cruce.
     """
     docs = sorted({str(item["Documento"] or "").replace(" ", "") for item in data if item["Documento"]})
     if not docs:
         return data
-    # (doc, cups) -> lista de (cuando 'YYYY-MM-DD HH:MM', pasada)
+    # (doc, cups) -> lista de (cuando 'YYYY-MM-DD HH:MM', pasada, estado)
     citas = {"exacto": {}, "base": {}}
     try:
         with connections['zeussalud'].cursor() as cur:
@@ -180,18 +193,20 @@ def _cruzar_citas(data: list) -> list:
                            CONVERT(varchar(10), c.fecha, 23),
                            LTRIM(RTRIM(ISNULL(c.hora, ''))),
                            LTRIM(RTRIM(ISNULL(c.meridiano, ''))),
-                           CASE WHEN CONVERT(date, c.fecha) < CONVERT(date, GETDATE()) THEN 1 ELSE 0 END
+                           CASE WHEN CONVERT(date, c.fecha) < CONVERT(date, GETDATE()) THEN 1 ELSE 0 END,
+                           UPPER(LTRIM(RTRIM(ISNULL(c.estado, 'P'))))
                     FROM citas c
                     JOIN sis_paci p ON p.autoid = c.autoid
                     JOIN ({_CUPS_CITA_SQL}) cp ON cp.id_cita = c.id
                     WHERE LTRIM(RTRIM(p.num_id)) IN ({", ".join(["%s"] * len(bloque))})
-                      AND ISNULL(c.estado, 'P') NOT IN ('C', 'X')
                 """, bloque)
-                for doc, cups, fecha, hora, meridiano, pasada in cur.fetchall():
+                for doc, cups, fecha, hora, meridiano, pasada, estado in cur.fetchall():
                     doc, cups = str(doc or "").strip(), str(cups or "").strip()
-                    cuando = f"{fecha} {_hora_24(hora, meridiano)}"
-                    citas["exacto"].setdefault((doc, cups), []).append((cuando, bool(pasada)))
-                    citas["base"].setdefault((doc, _cups_base(cups)), []).append((cuando, bool(pasada)))
+                    cita = (f"{fecha} {_hora_24(hora, meridiano)}", bool(pasada), str(estado or "P"))
+                    for clave, llave in (("exacto", cups), ("base", _cups_base(cups))):
+                        lista = citas[clave].setdefault((doc, llave), [])
+                        if cita not in lista:  # una cita con dos CUPS del mismo código base cuenta una vez
+                            lista.append(cita)
     except Exception as e:
         print(f"[demanda_inducida] No se pudo cruzar con las citas de ZeusSalud: {e}", flush=True)
         return data
@@ -211,12 +226,17 @@ def _cruzar_citas(data: list) -> list:
         if not relevantes:
             relevantes = posteriores(citas["base"].get((doc, _cups_base(cups))))
 
-        pendientes = sorted(c[0] for c in relevantes if not c[1])
+        if any(c[2] in _ESTADOS_ATENDIDA for c in relevantes):
+            continue  # ya se atendió el procedimiento después de la orden → no mostrar
+
+        pendientes = sorted(c[0] for c in relevantes if not c[1] and c[2] not in _ESTADOS_CANCELADA)
         if pendientes:
             item["TieneCita"] = True
             item["FechaCita"] = pendientes[0]
-        elif relevantes:
-            continue  # tuvo cita después de la orden y ya pasó → ya fue atendida, no mostrar
+        item["CitasSiesa"] = [
+            {"fecha": cuando, "estado": _estado_cita_texto(estado, pasada)}
+            for cuando, pasada, estado in sorted(relevantes)
+        ]
         resultado.append(item)
     return resultado
 
