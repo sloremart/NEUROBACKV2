@@ -89,12 +89,19 @@ def _medicos_activos() -> set:
         return {r[0] for r in cur.fetchall() if r[0]}
 
 
+# Días de diferencia entre la fecha de servicio de SIESA y la de la atención (cita / HC) a partir de los cuales vale
+# la de la atención: SIESA corre la fecha de servicio de algunas admisiones al facturar (consulta atendida el 03/10
+# con fecha de servicio 01/11; consultas de julio con fecha 01/10, ya pagadas en su mes). La nómina de octubre de
+# los neurólogos usa la fecha de la atención (verificado 2026-12-10 con los archivos de honorarios de octubre).
+DIAS_FECHA_ATENCION = 3
+
+
 def _lineas_zeus(periodo: str) -> list[dict]:
     inicio, fin = h.rango_periodo(periodo)
     with connections['zeussalud'].cursor() as cur:
         cur.execute(
             """
-            SELECT sd.id, sd.estudio, CAST(sd.fecha_servicio AS DATE),
+            SELECT sd.id, sd.estudio, r.fecha_real,
                    LTRIM(RTRIM(ISNULL(sd.cod_servicio, ''))), sd.descripcion, sd.cantidad, sd.total,
                    TRY_CAST(sd.cod_medico AS INT),
                    LTRIM(RTRIM(COALESCE(sp.primer_nom,'') + ' ' + COALESCE(sp.segundo_nom,'') + ' '
@@ -103,12 +110,23 @@ def _lineas_zeus(periodo: str) -> list[dict]:
                    LTRIM(RTRIM(COALESCE(NULLIF(LTRIM(RTRIM(ct.alias)), ''), ct.nombre, ''))),
                    CASE WHEN ISNULL(sm.Prefijo, '') <> ''
                         THEN LTRIM(RTRIM(sm.Prefijo)) + ' ' + LTRIM(RTRIM(ISNULL(sm.NumeroFactura, '')))
-                        ELSE '' END
+                        ELSE '' END,
+                   CAST(sd.fecha_servicio AS DATE)
             FROM sis_deta sd
             JOIN sis_maes sm       ON sm.con_estudio = sd.estudio
             LEFT JOIN sis_paci sp  ON sm.autoid = sp.autoid
             LEFT JOIN contratos ct ON sm.contrato = ct.codigo
-            WHERE sd.fecha_servicio >= %s AND sd.fecha_servicio < %s
+            -- Fecha de la atención: la cita vigente o, sin cita, la apertura de la historia clínica
+            OUTER APPLY (SELECT COALESCE(
+                (SELECT MIN(CAST(c.fecha AS DATE)) FROM citas c WHERE c.estudio = sd.estudio
+                   AND LTRIM(RTRIM(ISNULL(c.estado, ''))) NOT IN ('C', 'CA', 'NC', 'I', 'IN', 'INC')),
+                (SELECT MIN(CAST(hc.fecha_ing AS DATE)) FROM hcingres hc WHERE hc.con_estudio = sd.estudio)) AS fecha) a
+            OUTER APPLY (SELECT CASE WHEN a.fecha IS NOT NULL
+                                      AND ABS(DATEDIFF(day, a.fecha, sd.fecha_servicio)) > %s
+                                     THEN a.fecha ELSE CAST(sd.fecha_servicio AS DATE) END AS fecha_real) r
+            WHERE sd.fecha_servicio >= DATEADD(month, -8, CAST(%s AS DATE))
+              AND sd.fecha_servicio < DATEADD(month, 4, CAST(%s AS DATE))
+              AND r.fecha_real >= %s AND r.fecha_real < %s
               AND sd.TipoItem = 'Procedimiento'
               AND ISNULL(sd.ItemRevertido, 0) = 0
               AND ISNULL(sm.estado, '') <> 'N'
@@ -120,12 +138,12 @@ def _lineas_zeus(periodo: str) -> list[dict]:
               AND NOT (LEFT(LTRIM(sd.cod_servicio), 4) IN ('8902', '8903')
                        AND NOT EXISTS (SELECT 1 FROM hcingres hc WHERE hc.con_estudio = sd.estudio))
             """,
-            [inicio.isoformat(), fin.isoformat()],
+            [DIAS_FECHA_ATENCION, inicio.isoformat(), fin.isoformat(), inicio.isoformat(), fin.isoformat()],
         )
         filas = cur.fetchall()
     lineas = []
     for (sid, estudio, fecha, cod, desc, cant, total, medico, paciente, tipo_id, num_id, contrato,
-         factura) in filas:
+         factura, fecha_siesa) in filas:
         if h.excluido(cod):
             continue
         lineas.append({
@@ -136,6 +154,7 @@ def _lineas_zeus(periodo: str) -> list[dict]:
             'paciente': _reparar_texto(' '.join((paciente or '').split())),
             'tipo_id': tipo_id or '', 'documento': re.sub(r'\D', '', num_id or ''),
             'contrato': _reparar_texto(contrato or ''), 'factura': factura or '',
+            'fecha_siesa': fecha_siesa if fecha_siesa != fecha else None,
         })
     return lineas
 
@@ -281,9 +300,21 @@ def construir(periodo: str) -> dict:
     docs_adm = cdoc.por_estudio(estudios_srv)
     exigidos_adm = _documentos_exigidos(estudios_srv)
 
+    # Misma prestación (paciente, CUPS, día) en dos admisiones distintas: posible admisión duplicada en SIESA
+    # (caso 2026-12-10: eco obstétrica en 33866 y 39219 el mismo día; la nómina la pagó una vez)
+    por_prestacion = defaultdict(set)
+    for l in lineas:
+        if l['tipo'] == 'SERVICIO' and l['documento']:
+            por_prestacion[(l['documento'], h.cups_base(l['cod_servicio']), l['fecha'])].add(l['estudio'])
+
     hallazgos, hallazgos_resultado = [], []
     for l in lineas:
         sid, alertas = l['sis_deta_id'], []
+        if l['tipo'] == 'SERVICIO':
+            otras = por_prestacion.get((l['documento'], h.cups_base(l['cod_servicio']), l['fecha']), set()) - {l['estudio']}
+            if otras:
+                alertas.append(f"Posible duplicado: el mismo examen ese día en la admisión "
+                               f"{', '.join(str(e) for e in sorted(otras))}")
         l['cod_medico'] = l['cod_medico_zeus']
         l['lumier'] = None
         base_hallazgo = {'sis_deta_id': sid, 'estudio': l['estudio'], 'fecha': l['fecha'],
@@ -417,6 +448,9 @@ def construir(periodo: str) -> dict:
                     alertas.append(texto)
         if not l['factura'] and l['tipo'] != 'AGENDA':
             alertas.append('Sin factura en Zeus')
+        if l.get('fecha_siesa'):
+            alertas.append(f"Atendido el {l['fecha']:%d/%m/%Y}; en SIESA la fecha de servicio es "
+                           f"{l['fecha_siesa']:%d/%m/%Y}")
         d = decisiones.get(sid)
         l['grupo'] = h.grupo_contrato(l['contrato']) if l['tipo'] != 'AGENDA' else 'AGENDA'
         l['categoria'] = h.categoria(l['cod_servicio'], l['descripcion'])
