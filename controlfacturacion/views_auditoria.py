@@ -506,7 +506,7 @@ def construir(periodo: str) -> dict:
 
 def _texto_tarifa(t) -> str:
     if t.tipo == 'PORCENTAJE':
-        return f"{t.porcentaje.normalize()}% del valor facturado"
+        return f"{t.porcentaje.normalize():f}% del valor facturado"
     if t.tipo == 'ESCALONADO':
         return 'Escalonado ' + ' / '.join(f"{int(x):,}".replace(',', '.') for x in t.escalas.split(',') if x)
     valor = f"${int(t.valor or 0):,}".replace(',', '.')

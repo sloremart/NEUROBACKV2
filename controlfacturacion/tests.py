@@ -208,7 +208,7 @@ class ReglasNoviembreTests(SimpleTestCase):
 
 
 class CategoriaYBolsaTests(SimpleTestCase):
-    """Detalle agrupado por categoría, bolsa de bloqueos del Dr. Ortega y CUPS excluidos por médico (2026-11-25)."""
+    """Detalle agrupado por categoría, bolsa de bloqueos MRC (Dr. Velasco) y CUPS excluidos por médico (2026-11-25)."""
 
     def test_categorias(self):
         from controlfacturacion.services import honorarios as h
@@ -224,17 +224,19 @@ class CategoriaYBolsaTests(SimpleTestCase):
     def test_bolsa_bloqueos(self):
         from decimal import Decimal
         from controlfacturacion.services import honorarios as h
-        valor, texto = h.honorario_bolsa_bloqueo(20, 10, 226)
+        valor, texto = h.honorario_bolsa_bloqueo(22, 10, 226)
         # 6.789.478 / 226 × 10 × 70 %
         self.assertEqual(valor, h._redondear(Decimal(6789478) / Decimal(226) * 10 * Decimal('0.7')))
         self.assertIn('70 %', texto)
         self.assertIsNone(h.honorario_bolsa_bloqueo(3, 10, 226))   # otro médico: tarifa normal
         # Solo los bloqueos del contrato MRC van a la bolsa
-        self.assertTrue(h.en_bolsa_bloqueos(20, '053105-10', 'SANITAS MRC CONTRIBUTIVO'))
-        self.assertTrue(h.en_bolsa_bloqueos(20, '053105', 'SANITAS MRC SUBSIDIADO'))
-        self.assertFalse(h.en_bolsa_bloqueos(20, '053105-10', 'CAPITAL SALUD SUBSIDIADO'))
-        self.assertFalse(h.en_bolsa_bloqueos(20, '053105-10', 'SANITAS EVENTO CONTRIBUTIVO'))
+        self.assertTrue(h.en_bolsa_bloqueos(22, '053105-10', 'SANITAS MRC CONTRIBUTIVO'))
+        self.assertTrue(h.en_bolsa_bloqueos(22, '053105', 'SANITAS MRC SUBSIDIADO'))
+        self.assertFalse(h.en_bolsa_bloqueos(22, '053105-10', 'CAPITAL SALUD SUBSIDIADO'))
+        self.assertFalse(h.en_bolsa_bloqueos(22, '053105-10', 'SANITAS EVENTO CONTRIBUTIVO'))
         self.assertFalse(h.en_bolsa_bloqueos(3, '053105-10', 'SANITAS MRC CONTRIBUTIVO'))
+        # El Dr. Ortega (20) cobra sus bloqueos MRC a su tarifa por punto, no de la bolsa (corrección 2026-12-11)
+        self.assertFalse(h.en_bolsa_bloqueos(20, '053105-10', 'SANITAS MRC CONTRIBUTIVO'))
 
     def test_excluidos_por_medico(self):
         from controlfacturacion.services import honorarios as h

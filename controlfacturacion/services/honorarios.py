@@ -41,9 +41,9 @@ EXCLUIDOS_POR_MEDICO = {
 # valor 1 = valor_mes / puntos de bloqueo del mes; honorario = valor 1 × puntos del paciente × porcentaje
 CUPS_BLOQUEO = ('53105', '53106', '53111')
 BOLSA_BLOQUEOS = {
-    # Roberto Mario Ortega Villalba (regla 2026-11-25): solo sus bloqueos del contrato Sanitas MRC; los de otros
-    # contratos se pagan con su tarifa normal
-    20: {'valor_mes': 6789478, 'porcentaje': 70, 'contrato': 'MRC'},
+    # Mario Andrés Velasco Márquez (corregido 2026-12-11: la bolsa es de él, NO del Dr. Ortega, que cobra todos sus
+    # bloqueos a $40.000 por punto): solo sus bloqueos del contrato Sanitas MRC; los de otros contratos con su tarifa
+    22: {'valor_mes': 6789478, 'porcentaje': 70, 'contrato': 'MRC'},
 }
 # Categorías del detalle del médico, en el orden en que se muestran
 CATEGORIAS = ('CONSULTAS', 'RADIOGRAFÍA (RX)', 'TOMOGRAFÍA (TAC)', 'RESONANCIA', 'ECOGRAFÍA', 'DOPPLER',
