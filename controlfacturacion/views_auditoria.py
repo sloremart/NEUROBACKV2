@@ -94,6 +94,8 @@ def _medicos_activos() -> set:
 # con fecha de servicio 01/11; consultas de julio con fecha 01/10, ya pagadas en su mes). La nómina de octubre de
 # los neurólogos usa la fecha de la atención (verificado 2026-12-10 con los archivos de honorarios de octubre).
 DIAS_FECHA_ATENCION = 3
+# Primer mes auditado en el sistema: los estudios del sueño anteriores no entran al control de pagos
+INICIO_CONTROL_SUENO = '2026-10'
 
 
 def _lineas_zeus(periodo: str) -> list[dict]:
@@ -280,6 +282,10 @@ def construir(periodo: str) -> dict:
             if l['sis_deta_id'] in leidos:
                 l['leido_tarde'] = True
                 lineas.append(l)
+    # Estudios del sueño: el médico factura con su propio corte (Dra. Llanes ~23 al 22), así que se controla por
+    # PAGO (regla 2026-12-11): entran los atendidos en el mes y los de los 2 meses anteriores que no se han pagado
+    # en ninguna auditoría; lo que ya tomó otra auditoría no se vuelve a pagar
+    lineas += _sueno_pendientes_anteriores(periodo, lineas)
     # Leídos tarde que ya quedaron pagados en la auditoría CERRADA de su mes: no se pagan otra vez
     tarde = [l['sis_deta_id'] for l in lineas if l.get('leido_tarde')]
     if tarde:
@@ -496,7 +502,12 @@ def construir(periodo: str) -> dict:
         if l.get('fecha_siesa'):
             alertas.append(f"Atendido el {l['fecha']:%d/%m/%Y}; en SIESA la fecha de servicio es "
                            f"{l['fecha_siesa']:%d/%m/%Y}")
-        d = decisiones.get(sid)
+        if l.get('pagado_en'):
+            calculado = Decimal(0)
+            l['tarifa'] = f"Se paga en la auditoría de {l['pagado_en']}"
+        if l.get('pendiente_anterior'):
+            alertas.append(f"Atendido el {l['fecha']:%d/%m/%Y} y no se ha pagado en ninguna auditoría: se paga aquí")
+        d = None if l.get('sin_decision') else decisiones.get(sid)
         l['grupo'] = h.grupo_contrato(l['contrato']) if l['tipo'] != 'AGENDA' else 'AGENDA'
         l['categoria'] = h.categoria(l['cod_servicio'], l['descripcion'])
         l['honorario_calculado'] = calculado
@@ -547,6 +558,45 @@ def construir(periodo: str) -> dict:
                            'con_resultado': sum(1 for e in estudios_servicio if e in res_medico),
                            'sin_leer': sum(1 for e in estudios_servicio
                                            if e in res_medico and res_medico[e]['sin_leer'])}}
+
+
+def _reclamo_sueno(d, periodo: str, cierres: set) -> str | None:
+    """Mes de la auditoría que ya tomó (pagó o está pagando) la línea de sueño, si es otro distinto a este."""
+    if not d or d.periodo == periodo:
+        return None
+    if (d.periodo, d.cod_medico) in cierres:
+        # Cerrada: solo cuenta como pagada si se le pagó algo (glosada en $0 queda libre para otro mes)
+        return d.periodo if (d.honorario_final or 0) > 0 else None
+    return d.periodo if d.estado != 'PENDIENTE' else None
+
+
+def _sueno_pendientes_anteriores(periodo: str, lineas: list[dict]) -> list[dict]:
+    """
+    Marca las líneas de sueño del mes que ya tomó otra auditoría (pagado_en) y devuelve las de los 2 meses
+    anteriores que nadie ha pagado (pendiente_anterior), para pagarlas en este mes.
+    """
+    anteriores = [l for l in _meses_anteriores(periodo, h.es_sueno)
+                  if l['fecha'] and l['fecha'].strftime('%Y-%m') >= INICIO_CONTROL_SUENO]
+    del_mes = [l for l in lineas if h.es_sueno(l['cod_servicio'])]
+    sids = [l['sis_deta_id'] for l in del_mes + anteriores]
+    if not sids:
+        return []
+    decis = {d.sis_deta_id: d for d in AuditoriaLinea.objects.filter(sis_deta_id__in=sids)}
+    cierres = set(AuditoriaCierre.objects.values_list('periodo', 'cod_medico'))
+    for l in del_mes:
+        otro = _reclamo_sueno(decis.get(l['sis_deta_id']), periodo, cierres)
+        if otro:
+            l['pagado_en'] = otro
+    salida = []
+    for l in anteriores:
+        d = decis.get(l['sis_deta_id'])
+        if _reclamo_sueno(d, periodo, cierres):
+            continue
+        l['pendiente_anterior'] = True
+        # La decisión que tenga es de su mes (glosada en $0 en una auditoría cerrada): aquí se audita de nuevo
+        l['sin_decision'] = bool(d and d.periodo != periodo)
+        salida.append(l)
+    return salida
 
 
 def _meses_anteriores(periodo: str, filtro, meses: int = 2) -> list[dict]:
@@ -720,6 +770,12 @@ def guardar_linea(request):
     # Foto de cada línea (lo que vio el auditor): {sis_deta_id: {honorario_calculado, cups, descripcion, contrato}}
     fotos = request.data.get('lineas') or {}
     usuario = _usuario(request)
+    # Línea que ya quedó pagada en la auditoría cerrada de otro mes (sueño, leídos tarde): no se toca desde aquí
+    cierres = set(AuditoriaCierre.objects.values_list('periodo', 'cod_medico'))
+    bloqueadas = {d.sis_deta_id for d in AuditoriaLinea.objects.filter(sis_deta_id__in=[int(x) for x in ids],
+                                                                       honorario_final__gt=0).exclude(periodo=periodo)
+                  if (d.periodo, d.cod_medico) in cierres}
+    ids = [x for x in ids if int(x) not in bloqueadas]
     with transaction.atomic():
         for sid in ids:
             d, _ = AuditoriaLinea.objects.get_or_create(sis_deta_id=int(sid), defaults={'periodo': periodo})
@@ -767,8 +823,10 @@ def cerrar(request):
     # Foto definitiva de las líneas (indicadores)
     with transaction.atomic():
         for l in lineas:
+            if l.get('pagado_en'):
+                continue   # la tomó otra auditoría: su registro es de ese mes
             AuditoriaLinea.objects.filter(sis_deta_id=l['sis_deta_id']).update(
-                cod_medico=cod_medico, honorario_calculado=l['honorario_calculado'], honorario_final=l['honorario'],
+                periodo=periodo, cod_medico=cod_medico, honorario_calculado=l['honorario_calculado'], honorario_final=l['honorario'],
                 cups=l['cod_servicio'][:20], descripcion=l['descripcion'][:255], contrato=l['contrato'][:150])
     AuditoriaCierre.objects.update_or_create(periodo=periodo, cod_medico=cod_medico,
                                              defaults={'total': total, 'usuario': _usuario(request)})

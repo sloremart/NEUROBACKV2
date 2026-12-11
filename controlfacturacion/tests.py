@@ -605,3 +605,33 @@ class NeuroPorExtremidadTests(SimpleTestCase):
 
     def test_otros_medicos_por_nervio(self):
         self.assertEqual(h.cantidad_a_pagar(10, '891509-8', 8), 8)
+
+
+class ReclamoSuenoTests(SimpleTestCase):
+    """Control de pagos de estudios del sueño: qué auditoría ya tomó la línea."""
+
+    def _d(self, periodo, estado='OK', final=119185, cod=58):
+        from types import SimpleNamespace
+        return SimpleNamespace(periodo=periodo, estado=estado, honorario_final=final, cod_medico=cod)
+
+    def _r(self, d, cierres=()):
+        from controlfacturacion.views_auditoria import _reclamo_sueno
+        return _reclamo_sueno(d, '2026-11', set(cierres))
+
+    def test_sin_decision_libre(self):
+        self.assertIsNone(self._r(None))
+
+    def test_mismo_mes_libre(self):
+        self.assertIsNone(self._r(self._d('2026-11')))
+
+    def test_pagado_en_cierre_de_otro_mes(self):
+        self.assertEqual(self._r(self._d('2026-10'), [('2026-10', 58)]), '2026-10')
+
+    def test_glosado_en_cero_en_cierre_queda_libre(self):
+        self.assertIsNone(self._r(self._d('2026-10', 'GLOSA', 0), [('2026-10', 58)]))
+
+    def test_marcado_en_otro_mes_abierto(self):
+        self.assertEqual(self._r(self._d('2026-10')), '2026-10')
+
+    def test_pendiente_en_otro_mes_abierto_libre(self):
+        self.assertIsNone(self._r(self._d('2026-10', 'PENDIENTE', None)))
