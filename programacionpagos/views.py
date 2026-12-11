@@ -818,6 +818,49 @@ class FacturaProveedorUploadView(APIView):
 
         
 
+_NIVEL_REVISION = {'PRIMERA': 'Revisor 1', 'SEGUNDA': 'Revisor 2', 'TERCERA': 'Revisor 3'}
+
+
+def _agregar_observaciones_revision(filas):
+    """
+    Agrega a cada factura 'ObservacionesRevision': lista de observaciones con autor, nivel y fecha
+    (más antigua primero). Las de revisión salen de HistorialRevision (tienen usuario);
+    las que no tienen revisión asociada (ej. al cargar la factura) salen de ObservacionesArchivos.
+    """
+    ids = [f.get("IdArchivo") for f in filas if f.get("IdArchivo")]
+    if not ids:
+        return
+    por_archivo = defaultdict(list)
+    textos_hist = defaultdict(set)
+    historial = (HistorialRevision.objects.filter(archivo_id__in=ids)
+                 .exclude(observacion__isnull=True).exclude(observacion="")
+                 .select_related("usuario"))
+    for h in historial:
+        u = h.usuario
+        nombre = (getattr(u, "nombre", "") or getattr(u, "username", "") or "").strip() if u else ""
+        texto = (h.observacion or "").strip()
+        textos_hist[h.archivo_id].add(texto)
+        por_archivo[h.archivo_id].append({
+            "fecha": h.fecha.isoformat() if h.fecha else None,
+            "usuario": nombre,
+            "nivel": _NIVEL_REVISION.get(h.nivel_revision, h.nivel_revision or ""),
+            "accion": "Aprobó" if h.accion == "APROBAR" else "Rechazó",
+            "texto": texto,
+        })
+    for o in ObservacionesArchivos.objects.filter(IdArchivo_id__in=ids):
+        texto = (o.Descripcion or "").strip()
+        if not texto or texto in textos_hist[o.IdArchivo_id]:
+            continue
+        por_archivo[o.IdArchivo_id].append({
+            "fecha": o.FechaObservacion.isoformat() if o.FechaObservacion else None,
+            "usuario": "", "nivel": "", "accion": "", "texto": texto,
+        })
+    for f in filas:
+        obs = por_archivo.get(f.get("IdArchivo"), [])
+        obs.sort(key=lambda x: x["fecha"] or "")
+        f["ObservacionesRevision"] = obs
+
+
 class FacturasRevisorView(APIView):
     def get(self, request, id_revisor):
         try:
@@ -883,13 +926,16 @@ class FacturasRevisorView(APIView):
             # Serializar pendientes e históricas
             serializer_pendientes = ArchivoFacturacionSerializer(facturas_pendientes, many=True)
             serializer_historicas = ArchivoFacturacionSerializer(facturas_historicas, many=True)
+            pendientes_data = list(serializer_pendientes.data)
+            historicas_data = list(serializer_historicas.data)
+            _agregar_observaciones_revision(pendientes_data + historicas_data)
 
             return Response(
                 {
                     "success": True,
                     "data": {
-                        "pendientes": serializer_pendientes.data,
-                        "historicas": serializer_historicas.data
+                        "pendientes": pendientes_data,
+                        "historicas": historicas_data
                     }
                 },
                 status=status.HTTP_200_OK,
