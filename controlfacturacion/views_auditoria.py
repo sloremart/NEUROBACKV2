@@ -243,7 +243,7 @@ def construir(periodo: str) -> dict:
     # CUPS que no se le cuentan a un médico en particular (ej. 890426 / 890202 al Dr. Carrasquilla)
     lineas = [l for l in _lineas_zeus(periodo) if not h.excluido_medico(l['cod_servicio'], l['cod_medico_zeus'])]
     medicos = {m['codigo']: m for m in medicos_zeus()}
-    # Puntos de bloqueo MRC del mes de cada médico que cobra de una bolsa (Dr. Ortega)
+    # Puntos de bloqueo MRC del mes de cada médico que cobra de una bolsa (Dr. Velasco, contrato MRC)
     puntos_bloqueo = defaultdict(float)
     for l in lineas:
         if h.en_bolsa_bloqueos(l['cod_medico_zeus'], l['cod_servicio'], l['contrato']):
@@ -401,7 +401,7 @@ def construir(periodo: str) -> dict:
             tarifa, calculado, l['tarifa'] = None, Decimal(0), ''
         elif h.en_bolsa_bloqueos(l['cod_medico'], l['cod_servicio'], l['contrato']) and h.honorario_bolsa_bloqueo(
                 l['cod_medico'], l['cantidad'], puntos_bloqueo.get(l['cod_medico'])):
-            # Bloqueo MRC pagado de la bolsa mensual del médico (Dr. Ortega)
+            # Bloqueo MRC pagado de la bolsa mensual del médico (Dr. Velasco)
             calculado, l['tarifa'] = h.honorario_bolsa_bloqueo(l['cod_medico'], l['cantidad'],
                                                                puntos_bloqueo[l['cod_medico']])
             tarifa = True   # tiene tarifa (no es "sin tarifa")

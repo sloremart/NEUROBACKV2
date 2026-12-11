@@ -20,9 +20,9 @@ Reglas 2026-11-21:
 Reglas 2026-11-25:
   - El detalle del médico se agrupa por categoría (RX, tomografía, resonancia, ecografía, doppler, PET-CT,
     consultas, bloqueos, estudios del sueño, procedimientos).
-  - Dr. Roberto Ortega (cod 20): sus bloqueos del contrato MRC se pagan de una bolsa: valor 1 = $6.789.478 /
+  - Dr. Mario Velasco (cod 22): sus bloqueos del contrato MRC se pagan de una bolsa: valor 1 = $6.789.478 /
     puntos de bloqueo MRC del mes; honorario del paciente = valor 1 × puntos del paciente × 70 %. Sus bloqueos de
-    otros contratos siguen con la tarifa normal.
+    otros contratos siguen con la tarifa normal. El Dr. Ortega NO tiene bolsa: bloqueos a $40.000 por punto.
   - Dr. Rafael Carrasquilla (cod 2): no se le cuentan los CUPS 890426 ni 890202.
 """
 
