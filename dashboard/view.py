@@ -176,7 +176,8 @@ class DashboardAgendadasView(APIView):
                     cb.fecha_cita,
                     cb.NombreEntidad,
                     cb.NombreServicio,
-                    COUNT(DISTINCT cb.autoid_paciente) AS num_citas,
+                    -- Cuenta cada cita de la agenda, igual que el informe de citas de Zeus
+                    SUM(cb.n_citas)                    AS num_citas,
                     SUM(cb.valor_total)                AS valor_total,
                     SUM(cb.copago)                     AS total_copago,
                     SUM(cb.pagado)                     AS total_pagado
@@ -189,6 +190,7 @@ class DashboardAgendadasView(APIView):
                     SELECT
                         c.autoid                                              AS autoid_paciente,
                         MIN(c.id)                                             AS id_cita,
+                        COUNT(*)                                              AS n_citas,
                         CONVERT(date, c.fecha)                                AS fecha_cita,
                         MIN(LTRIM(RTRIM(COALESCE(se.nombre, c.empresa, 'Sin entidad')))) AS NombreEntidad,
                         MIN(LTRIM(RTRIM(COALESCE(sa.nombre, 'Sin servicio'))))            AS NombreServicio,
@@ -238,50 +240,39 @@ class DashboardAgendadasView(APIView):
             ''', [fecha_inicio, fecha_fin, fecha_inicio, fecha_fin])
             rows = cursor.fetchall()
 
-        # Query 2: estado breakdown (incluye CA para las tarjetas de estado)
+        # Query 2: estados por cita, igual que el informe de citas de Zeus:
+        #   A = Atendida, CC = Confirmada, C = Cancelada, I o P de un día pasado = Incumplida,
+        #   P de hoy en adelante = Programada.
         with connections['zeussalud'].cursor() as cursor:
             cursor.execute('''
-                SELECT
-                    COALESCE(NULLIF(x.estado, ''), 'SE') AS estado,
-                    COUNT(*) AS cnt
+                SELECT x.estado, COUNT(*) AS cnt
                 FROM (
-                -- En Zeus casi nunca se marca 'I': el paciente que no llega queda en 'P'.
-                -- Una cita 'P' de un día ya pasado (sin admisión) = incumplida.
-                SELECT CASE WHEN LTRIM(RTRIM(c.estado)) = 'P' AND c.fecha_cita < %s
-                            THEN 'I' ELSE LTRIM(RTRIM(c.estado)) END AS estado
-                FROM (
-                    SELECT c.autoid, CONVERT(date, c.fecha) AS fecha_cita, c.asunto,
-                           -- La visita solo es cancelada si TODOS sus espacios lo están (un espacio cancelado + otro activo = reprogramada)
-                           COALESCE(MIN(CASE WHEN LTRIM(RTRIM(COALESCE(c.estado, ''))) IN ('CA', 'C', 'NC') OR LTRIM(RTRIM(COALESCE(c.estado, ''))) LIKE 'CA%%' OR LTRIM(RTRIM(COALESCE(c.estado, ''))) LIKE 'CANCE%%' THEN NULL ELSE LTRIM(RTRIM(COALESCE(c.estado, ''))) END), 'C') AS estado
+                    SELECT CASE WHEN LTRIM(RTRIM(ISNULL(c.estado, ''))) = 'P' AND CONVERT(date, c.fecha) < %s
+                                THEN 'I' ELSE LTRIM(RTRIM(ISNULL(c.estado, ''))) END AS estado
                     FROM citas c
                     WHERE CONVERT(date, c.fecha) BETWEEN %s AND %s
-                    GROUP BY c.autoid, CONVERT(date, c.fecha), c.asunto
-                ) c
                 ) x
-                GROUP BY COALESCE(NULLIF(x.estado, ''), 'SE')
+                GROUP BY x.estado
             ''', [hoy, fecha_inicio, fecha_fin])
             estado_rows = cursor.fetchall()
 
-        # Query 3: citas por médico con breakdown correcto de estados
+        # Query 3: citas por médico (cada cita de la agenda, mismas categorías del informe de Zeus)
         with connections['zeussalud'].cursor() as cursor:
             cursor.execute('''
                 SELECT
                     COALESCE(sm.nombre, CAST(c.cod_medi AS VARCHAR(20))) AS nombre_medico,
                     COUNT(*) AS total,
-                    SUM(CASE WHEN c.estado NOT IN ('P','CA','C','I','IN','NC') AND c.estado != '' AND NOT (c.estado LIKE 'CA%%' OR c.estado LIKE 'CANCE%%') THEN 1 ELSE 0 END) AS atendidas,
-                    -- 'P' de hoy o futuro = programada; 'P' de un día pasado = incumplida (no llegó)
+                    SUM(CASE WHEN c.estado = 'A' THEN 1 ELSE 0 END) AS atendidas,
                     SUM(CASE WHEN c.estado = 'P' AND c.fecha_cita >= %s THEN 1 ELSE 0 END) AS programadas,
-                    SUM(CASE WHEN c.estado IN ('CA','C','NC') OR c.estado LIKE 'CA%%' OR c.estado LIKE 'CANCE%%' THEN 1 ELSE 0 END) AS canceladas,
-                    SUM(CASE WHEN c.estado IN ('I','IN','INC') OR c.estado LIKE 'INCUMP%%' OR (c.estado = 'P' AND c.fecha_cita < %s) THEN 1 ELSE 0 END) AS incumplidas,
-                    SUM(CASE WHEN c.estado = '' THEN 1 ELSE 0 END) AS sin_estado
+                    SUM(CASE WHEN c.estado IN ('C', 'CA', 'NC') OR c.estado LIKE 'CANCE%%' THEN 1 ELSE 0 END) AS canceladas,
+                    SUM(CASE WHEN c.estado IN ('I', 'IN', 'INC') OR (c.estado = 'P' AND c.fecha_cita < %s) THEN 1 ELSE 0 END) AS incumplidas,
+                    SUM(CASE WHEN c.estado = '' THEN 1 ELSE 0 END) AS sin_estado,
+                    SUM(CASE WHEN c.estado = 'CC' THEN 1 ELSE 0 END) AS confirmadas
                 FROM (
-                    SELECT c.autoid, CONVERT(date, c.fecha) AS fecha_cita, c.asunto,
-                           c.cod_medi,
-                           -- La visita solo es cancelada si TODOS sus espacios lo están (un espacio cancelado + otro activo = reprogramada)
-                           COALESCE(MIN(CASE WHEN LTRIM(RTRIM(COALESCE(c.estado, ''))) IN ('CA', 'C', 'NC') OR LTRIM(RTRIM(COALESCE(c.estado, ''))) LIKE 'CA%%' OR LTRIM(RTRIM(COALESCE(c.estado, ''))) LIKE 'CANCE%%' THEN NULL ELSE LTRIM(RTRIM(COALESCE(c.estado, ''))) END), 'C') AS estado
+                    SELECT c.cod_medi, CONVERT(date, c.fecha) AS fecha_cita,
+                           LTRIM(RTRIM(ISNULL(c.estado, ''))) AS estado
                     FROM citas c
                     WHERE CONVERT(date, c.fecha) BETWEEN %s AND %s
-                    GROUP BY c.autoid, CONVERT(date, c.fecha), c.asunto, c.cod_medi
                 ) c
                 LEFT JOIN sis_medi sm ON sm.codigo = c.cod_medi
                 GROUP BY sm.nombre, c.cod_medi
@@ -304,6 +295,8 @@ class DashboardAgendadasView(APIView):
             if not e or e == 'SE':
                 return 'sin_estado'
             # Cualquier variante de cancelación (CA, C, CAN, CANCE, NC…)
+            if e == 'CC':
+                return 'confirmadas'
             if e in ('CA', 'C', 'NC') or e.startswith('CA') or e.startswith('CANCE'):
                 return 'canceladas'
             # Variantes de incumplida
@@ -314,14 +307,13 @@ class DashboardAgendadasView(APIView):
             # A, AT, AS, AN, y cualquier otro estado no mapeado → atendida/confirmada
             return 'atendidas'
 
-        estado_counts = {'atendidas': 0, 'incumplidas': 0, 'canceladas': 0, 'sin_estado': 0, 'programadas': 0}
+        estado_counts = {'atendidas': 0, 'confirmadas': 0, 'incumplidas': 0, 'canceladas': 0, 'sin_estado': 0, 'programadas': 0}
         estados_raw = {}
         for est, cnt in estado_rows:
             estados_raw[est] = cnt
             grupo = _clasificar_estado(est)
             estado_counts[grupo] += cnt
         total_con_cancelados = sum(estado_counts.values())
-        print(f"[AGENDA] estados_raw={estados_raw} → counts={estado_counts}")
 
         entidad_citas  = defaultdict(int)
         entidad_valor  = defaultdict(float)
@@ -346,7 +338,7 @@ class DashboardAgendadasView(APIView):
         total = sum(entidad_citas.values())
 
         medicos_list = []
-        for nombre_medico, total_m, atendidas_m, programadas_m, canceladas_m, incumplidas_m, sin_estado_m in medico_rows:
+        for nombre_medico, total_m, atendidas_m, programadas_m, canceladas_m, incumplidas_m, sin_estado_m, confirmadas_m in medico_rows:
             medicos_list.append({
                 "medico": nombre_medico,
                 "total": int(total_m or 0),
@@ -355,6 +347,7 @@ class DashboardAgendadasView(APIView):
                 "canceladas": int(canceladas_m or 0),
                 "incumplidas": int(incumplidas_m or 0),
                 "sin_estado": int(sin_estado_m or 0),
+                "confirmadas": int(confirmadas_m or 0),
             })
 
         return Response({
@@ -372,6 +365,7 @@ class DashboardAgendadasView(APIView):
             "estados": {
                 "total": total_con_cancelados,
                 "atendidas": estado_counts["atendidas"],
+                "confirmadas": estado_counts["confirmadas"],
                 "programadas": estado_counts["programadas"],
                 "incumplidas": estado_counts["incumplidas"],
                 "canceladas": estado_counts["canceladas"],
