@@ -23,7 +23,7 @@ import re
 import tempfile
 import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from copy import copy
 from decimal import Decimal, InvalidOperation
 
@@ -263,7 +263,22 @@ def construir(periodo: str) -> dict:
     estudios = list(LumierEstudio.objects.filter(periodo=periodo))
     lumier_cargado = bool(estudios)
     imagen = [l for l in lineas if h.es_imagen(l['cod_servicio'])]
-    pareja, otro_cups, sin_pareja = h.cruzar_lumier(imagen, estudios) if lumier_cargado else ({}, {}, [])
+    # Radiología se paga solo lo LEÍDO (regla 2026-12-11): el informe de Lumier del mes trae lo que se leyó en el mes,
+    # también estudios de meses anteriores (el de octubre 2026 trae 107 de septiembre, que la nómina pagó en octubre).
+    # Esas imágenes anteriores entran a este mes; las del mes que no están en el informe quedan en $0 (sin leer) y se
+    # pagan en el mes cuyo informe las traiga
+    anteriores = _imagenes_meses_anteriores(periodo) if lumier_cargado else []
+    pareja, otro_cups, sin_pareja = (h.cruzar_lumier(imagen + anteriores, estudios) if lumier_cargado
+                                     else ({}, {}, []))
+    if lumier_cargado:
+        leidos = set(pareja) | set(otro_cups)
+        for l in imagen:
+            if l['sis_deta_id'] not in leidos:
+                l['sin_leer'] = True
+        for l in anteriores:
+            if l['sis_deta_id'] in leidos:
+                l['leido_tarde'] = True
+                lineas.append(l)
     # Imágenes a nombre de un médico que no las lee (ej. RX a un fisiatra): error de la admisión en SIESA. Si Lumier
     # dice quién lo leyó se le paga a ese radiólogo (más abajo); si no, la línea se descarta
     lineas = [l for l in lineas
@@ -306,6 +321,10 @@ def construir(periodo: str) -> dict:
     for l in lineas:
         if l['tipo'] == 'SERVICIO' and l['documento']:
             por_prestacion[(l['documento'], h.cups_base(l['cod_servicio']), l['fecha'])].add(l['estudio'])
+    # Se paga una sola: la que está leída en Lumier o, si no, la primera admisión; las demás quedan en $0
+    leidas_lumier = {l['estudio'] for l in lineas if l['sis_deta_id'] in pareja or l['sis_deta_id'] in otro_cups}
+    ganadora = {k: min((e for e in ests if e in leidas_lumier), default=min(ests))
+                for k, ests in por_prestacion.items() if len(ests) > 1}
 
     hallazgos, hallazgos_resultado = [], []
     for l in lineas:
@@ -313,8 +332,12 @@ def construir(periodo: str) -> dict:
         if l['tipo'] == 'SERVICIO':
             otras = por_prestacion.get((l['documento'], h.cups_base(l['cod_servicio']), l['fecha']), set()) - {l['estudio']}
             if otras:
+                clave_dup = (l['documento'], h.cups_base(l['cod_servicio']), l['fecha'])
+                if ganadora.get(clave_dup, l['estudio']) != l['estudio']:
+                    l['duplicado_de'] = ganadora[clave_dup]
                 alertas.append(f"Posible duplicado: el mismo examen ese día en la admisión "
-                               f"{', '.join(str(e) for e in sorted(otras))}")
+                               f"{', '.join(str(e) for e in sorted(otras))}"
+                               + (" (esta no se paga)" if l.get('duplicado_de') else " (esta sí se paga)"))
         l['cod_medico'] = l['cod_medico_zeus']
         l['lumier'] = None
         base_hallazgo = {'sis_deta_id': sid, 'estudio': l['estudio'], 'fecha': l['fecha'],
@@ -349,7 +372,7 @@ def construir(periodo: str) -> dict:
                 hallazgos.append(dict(base_hallazgo, clave=_clave_md(sid), tipo='MEDICO_DIFERENTE',
                                       medico_lumier=', '.join(sorted({x.profesional for x in emparejados})),
                                       cod_medico_lumier=e.cod_medico))
-        elif lumier_cargado and h.es_imagen(l['cod_servicio']):
+        elif lumier_cargado and h.es_imagen(l['cod_servicio']) and not l.get('leido_tarde'):
             hallazgos.append(dict(base_hallazgo, clave=f"SZ:{sid}", tipo='SOLO_ZEUS', medico_lumier=''))
             if f"SZ:{sid}" not in resoluciones:
                 alertas.append('No está en Lumier')
@@ -446,6 +469,15 @@ def construir(periodo: str) -> dict:
                 texto = cdoc.alerta(tipo, est, l['cantidad'])
                 if texto:
                     alertas.append(texto)
+        # Imagen sin leer en Lumier: no se paga este mes, salvo que el auditor ya lo haya validado (hallazgo SZ)
+        if l.get('sin_leer') and f"SZ:{sid}" not in resoluciones:
+            calculado = Decimal(0)
+            l['tarifa'] = 'Sin leer en Lumier: se paga en el mes cuyo informe de Lumier lo traiga'
+        if l.get('duplicado_de'):
+            calculado = Decimal(0)
+            l['tarifa'] = f"Duplicado de la admisión {l['duplicado_de']}: no se paga"
+        if l.get('leido_tarde'):
+            alertas.append(f"Estudio del {l['fecha']:%d/%m/%Y} leído en el informe de Lumier de este mes: se paga aquí")
         if not l['factura'] and l['tipo'] != 'AGENDA':
             alertas.append('Sin factura en Zeus')
         if l.get('fecha_siesa'):
@@ -502,6 +534,17 @@ def construir(periodo: str) -> dict:
                            'con_resultado': sum(1 for e in estudios_servicio if e in res_medico),
                            'sin_leer': sum(1 for e in estudios_servicio
                                            if e in res_medico and res_medico[e]['sin_leer'])}}
+
+
+def _imagenes_meses_anteriores(periodo: str, meses: int = 2) -> list[dict]:
+    """Imágenes de los meses anteriores (candidatas a estar en el informe de Lumier de este mes: leídas tarde)."""
+    inicio, _ = h.rango_periodo(periodo)
+    salida, p = [], periodo
+    for _ in range(meses):
+        p = h.periodo_anterior(h.rango_periodo(p)[0])
+        salida += [l for l in _lineas_zeus(p)
+                   if h.es_imagen(l['cod_servicio']) and not h.excluido_medico(l['cod_servicio'], l['cod_medico_zeus'])]
+    return salida
 
 
 def _texto_tarifa(t) -> str:
@@ -1246,6 +1289,11 @@ def cargar_lumier(request):
         return JsonResponse({'error': f'No se pudo leer el Excel: {exc}'}, status=400)
     if not filas:
         return JsonResponse({'error': 'El archivo no trae estudios (¿es el informe de Lumier?)'}, status=400)
+    # El informe es del MES DE LECTURA: todas sus filas quedan en ese mes, aunque traiga estudios de meses anteriores
+    # (leídos tarde). Antes cada fila iba al mes de su fecha y el informe de octubre borraba el de septiembre.
+    periodo = (request.POST.get('periodo') or '').strip()
+    if not re.fullmatch(r'\d{4}-\d{2}', periodo):
+        periodo = Counter(f['fecha'].strftime('%Y-%m') for f in filas).most_common(1)[0][0]
     lista_medicos, activos = medicos_zeus(), _medicos_activos()
     asociados, sin_asociar = {}, set()
     for f in filas:
@@ -1255,16 +1303,13 @@ def cargar_lumier(request):
             if asociados[clave] is None and f['profesional']:
                 sin_asociar.add(f['profesional'])
         f['cod_medico'] = asociados[clave]
-        f['periodo'] = f['fecha'].strftime('%Y-%m')
-    periodos = sorted({f['periodo'] for f in filas})
+        f['periodo'] = periodo
     with transaction.atomic():
-        LumierEstudio.objects.filter(periodo__in=periodos).delete()
+        LumierEstudio.objects.filter(periodo=periodo).delete()
         LumierEstudio.objects.bulk_create([LumierEstudio(**f) for f in filas])
-    conteo = defaultdict(int)
-    for f in filas:
-        conteo[f['periodo']] += 1
-    return JsonResponse({'ok': True, 'estudios': len(filas), 'periodos': dict(conteo),
-                         'profesionales_sin_asociar': sorted(sin_asociar)})
+    anteriores = sum(1 for f in filas if f['fecha'].strftime('%Y-%m') < periodo)
+    return JsonResponse({'ok': True, 'estudios': len(filas), 'periodo': periodo, 'periodos': {periodo: len(filas)},
+                         'de_meses_anteriores': anteriores, 'profesionales_sin_asociar': sorted(sin_asociar)})
 
 
 @api_view(['GET'])

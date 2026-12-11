@@ -32,7 +32,9 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from difflib import SequenceMatcher
 
-CUPS_EXCLUIDOS = ('992990', '998701', '890226')
+# 879910 (TAC en reconstrucción tridimensional): complemento que SIESA factura junto a la TAC; la nómina nunca lo paga
+# (41 casos en octubre 2026 de Fabio, Silvio y María Ligia; regla 2026-12-11)
+CUPS_EXCLUIDOS = ('992990', '998701', '890226', '879910')
 # CUPS que no se le cuentan a un médico en particular {Medicos.codigo: CUPS}
 EXCLUIDOS_POR_MEDICO = {
     2: ('890426', '890202'),          # Rafael Carrasquilla Cárdenas (regla 2026-11-25)
