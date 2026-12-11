@@ -33,13 +33,14 @@ class Command(BaseCommand):
                 os.nice(10)
             except OSError:
                 pass
-        from controlfacturacion.views_auditoria import _lineas_zeus
+        from controlfacturacion.views_auditoria import _lineas_zeus, _meses_anteriores
         if o['admision']:
             estudios = set(o['admision'])
             electro = estudios
         else:
             periodo = o['periodo'] or h.periodo_anterior()
-            lineas = _lineas_zeus(periodo)
+            # + estudios del sueño de los 2 meses anteriores: se pagan en el mes en que se leen (resultado en GE)
+            lineas = _lineas_zeus(periodo) + _meses_anteriores(periodo, h.es_sueno)
             estudios = {l['estudio'] for l in lineas}
             electro = {l['estudio'] for l in lineas if cres.es_electro(l['cod_servicio'])}
             self.stdout.write(f'{periodo}: {len(estudios)} admisiones')

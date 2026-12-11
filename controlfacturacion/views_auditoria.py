@@ -1639,7 +1639,7 @@ def leer_resultados_medico(request):
         lineas = [l for l in construir(periodo)['lineas']
                   if l['tipo'] == 'SERVICIO' and l['cod_medico'] == int(cod_medico)]
     else:
-        lineas = _lineas_zeus(periodo)
+        lineas = _lineas_zeus(periodo) + _meses_anteriores(periodo, h.es_sueno)
     estudios = {l['estudio'] for l in lineas}
     electro = {l['estudio'] for l in lineas if cres.es_electro(l['cod_servicio'])}
     with open(_BLOQUEO_LECTURA, 'w', encoding='utf-8') as f:
