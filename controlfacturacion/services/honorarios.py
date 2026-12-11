@@ -113,6 +113,10 @@ def es_imagen(cod_servicio) -> bool:
     return str(cups_base(cod_servicio)).startswith(PREFIJOS_IMAGEN)
 
 
+def es_sueno(cod_servicio) -> bool:
+    return cups_base(cod_servicio) in CUPS_SUENO
+
+
 def excluido_medico(cod_servicio, cod_medico) -> bool:
     """CUPS que no se le cuentan a ese médico (EXCLUIDOS_POR_MEDICO)."""
     return cups_base(cod_servicio) in {norm_cups(c) for c in EXCLUIDOS_POR_MEDICO.get(cod_medico, ())}
