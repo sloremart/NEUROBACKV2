@@ -288,23 +288,3 @@ def medicos_por_estudio(estudios) -> dict:
         if r.nombres:
             x['nombres'].append(r.nombres)
     return salida
-
-
-def fecha_lectura_por_estudio(estudios) -> dict:
-    """{estudio: date} primera carga del RESULTADO en GE (= mes en que el médico leyó el estudio)."""
-    from django.db.models import Min
-    from django.utils import timezone
-    from gedocumental.models import ArchivoFacturacion
-
-    estudios = sorted({int(e) for e in estudios})
-    salida = {}
-    for i in range(0, len(estudios), 1000):
-        for adm, f in (ArchivoFacturacion.objects
-                       .filter(Admision_id__in=estudios[i:i + 1000], Tipo__iexact='RESULTADO')
-                       .values('Admision_id').annotate(f=Min('FechaCreacionArchivo'))
-                       .values_list('Admision_id', 'f')):
-            if f:
-                if timezone.is_aware(f):
-                    f = timezone.localtime(f)
-                salida[adm] = f.date()
-    return salida

@@ -267,10 +267,8 @@ def construir(periodo: str) -> dict:
     # también estudios de meses anteriores (el de octubre 2026 trae 107 de septiembre, que la nómina pagó en octubre).
     # Esas imágenes anteriores entran a este mes; las del mes que no están en el informe quedan en $0 (sin leer) y se
     # pagan en el mes cuyo informe las traiga
-    # Imágenes y estudios del sueño de los 2 meses anteriores (candidatos a leerse tarde; una sola consulta a Zeus)
     ya_pagado = {}   # sis_deta_id -> periodo de la auditoría cerrada en que ya se pagó
-    previas = _meses_anteriores(periodo, lambda c: h.es_imagen(c) or h.es_sueno(c))
-    anteriores = [l for l in previas if h.es_imagen(l['cod_servicio'])] if lumier_cargado else []
+    anteriores = _meses_anteriores(periodo, h.es_imagen) if lumier_cargado else []
     pareja, otro_cups, sin_pareja = (h.cruzar_lumier(imagen + anteriores, estudios) if lumier_cargado
                                      else ({}, {}, []))
     if lumier_cargado:
@@ -282,25 +280,8 @@ def construir(periodo: str) -> dict:
             if l['sis_deta_id'] in leidos:
                 l['leido_tarde'] = True
                 lineas.append(l)
-    # Estudios del sueño: se pagan en el mes en que se LEEN = mes en que se carga el RESULTADO en GE (regla
-    # 2026-12-11, Dra. Llanes: los de finales de octubre leídos en noviembre se cobran en noviembre). Los del mes
-    # leídos después quedan en $0 aquí; los de los 2 meses anteriores leídos en este mes entran aquí
-    sueno_ant = [l for l in previas if h.es_sueno(l['cod_servicio'])]
-    lectura = mres.fecha_lectura_por_estudio({l['estudio'] for l in lineas + sueno_ant if h.es_sueno(l['cod_servicio'])})
-    for l in lineas:
-        if h.es_sueno(l['cod_servicio']):
-            f = lectura.get(l['estudio'])
-            if f is None:
-                l['sueno_sin_leer'] = True
-            elif f.strftime('%Y-%m') > periodo:
-                l['sueno_leido_en'] = f
-    for l in sueno_ant:
-        f = lectura.get(l['estudio'])
-        if f and f.strftime('%Y-%m') == periodo:
-            l['sueno_leido_tarde'] = f
-            lineas.append(l)
     # Leídos tarde que ya quedaron pagados en la auditoría CERRADA de su mes: no se pagan otra vez
-    tarde = [l['sis_deta_id'] for l in lineas if l.get('leido_tarde') or l.get('sueno_leido_tarde')]
+    tarde = [l['sis_deta_id'] for l in lineas if l.get('leido_tarde')]
     if tarde:
         cierres = set(AuditoriaCierre.objects.values_list('periodo', 'cod_medico'))
         for d in AuditoriaLinea.objects.filter(sis_deta_id__in=tarde, honorario_final__gt=0).exclude(periodo=periodo):
@@ -502,15 +483,6 @@ def construir(periodo: str) -> dict:
         if l.get('sin_leer') and f"SZ:{sid}" not in resoluciones:
             calculado = Decimal(0)
             l['tarifa'] = 'Sin leer en Lumier: se paga en el mes cuyo informe de Lumier lo traiga'
-        if l.get('sueno_sin_leer') and l['tipo'] == 'SERVICIO':
-            calculado = Decimal(0)
-            l['tarifa'] = 'Sin resultado cargado: se paga en el mes en que se cargue el resultado (lectura)'
-        elif l.get('sueno_leido_en'):
-            calculado = Decimal(0)
-            l['tarifa'] = f"Leído el {l['sueno_leido_en']:%d/%m/%Y}: se paga en la auditoría de ese mes"
-        if l.get('sueno_leido_tarde'):
-            alertas.append(f"Estudio del {l['fecha']:%d/%m/%Y} leído el {l['sueno_leido_tarde']:%d/%m/%Y} "
-                           f"(resultado cargado en GE): se paga aquí")
         if sid in ya_pagado:
             calculado = Decimal(0)
             l['tarifa'] = f"Ya pagado en la auditoría cerrada de {ya_pagado[sid]}"
@@ -1639,7 +1611,7 @@ def leer_resultados_medico(request):
         lineas = [l for l in construir(periodo)['lineas']
                   if l['tipo'] == 'SERVICIO' and l['cod_medico'] == int(cod_medico)]
     else:
-        lineas = _lineas_zeus(periodo) + _meses_anteriores(periodo, h.es_sueno)
+        lineas = _lineas_zeus(periodo)
     estudios = {l['estudio'] for l in lineas}
     electro = {l['estudio'] for l in lineas if cres.es_electro(l['cod_servicio'])}
     with open(_BLOQUEO_LECTURA, 'w', encoding='utf-8') as f:
