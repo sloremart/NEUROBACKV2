@@ -398,7 +398,9 @@ def construir(periodo: str) -> dict:
                     l['reasignado_por'] = 'RESULTADO'
                     l['medico_resultado'] = nombres_res
                     l['cod_medico'] = unico
-                    l['_resultado_reasignado'] = {'estado': 'OTRO', 'firma': nombres_res, 'clave': clave,
+                    # En la auditoría del que firma, la línea es suya: el resultado lo firma él (OK)
+                    l['_resultado_reasignado'] = {'estado': 'OK', 'firma': nombres_res, 'clave': clave,
+                                                  'reasignado_desde': l['medico_agenda'],
                                                   'decision': 'RESULTADO', 'automatico': not res,
                                                   'cod_medico_resultado': unico}
             elif not mr['cods'] and mr['sin_leer'] < mr['archivos']:
