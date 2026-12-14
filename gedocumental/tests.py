@@ -2102,6 +2102,22 @@ class RecaudoTests(SimpleTestCase):
         r = self._verificar(doc, afiliado_zeus='COTIZANTE', copago=5000.0, consultas=[True])
         self.assertIn('Tipo de cobro incorrecto', r[1])
 
+    def test_consulta_copago_variable_si_el_valor_no_es_cuota_moderadora(self):
+        # Caso 39559: Capital Salud contributivo, consulta, "PAGUE ... $6.200"; en Zeus no hay cuota moderadora de
+        # 6.200 y se registra como copago variable: no es hallazgo
+        doc = {'requiere_pago': 'SI', 'tipo_cobro': 'CUOTA_MODERADORA', 'valor': '6200'}
+        capital = dict(empresa='EPSC34', contrato='CAPITAL SALUD CONTRIBUTIVO', consultas=[True], copago=6200.0)
+        with mock.patch.object(recaudo, 'valores_cuota_moderadora', return_value={5000.0}):
+            self.assertIsNone(self._verificar(doc, **capital))
+            # Otro valor de copago sigue siendo hallazgo
+            self.assertEqual(self._verificar(doc, **dict(capital, copago=7000.0))[0], 'RECAUDO')
+        # Si el valor SÍ existe como cuota moderadora, el copago es tipo incorrecto
+        with mock.patch.object(recaudo, 'valores_cuota_moderadora', return_value={5000.0, 6200.0}):
+            self.assertIn('Tipo de cobro incorrecto', self._verificar(doc, **capital)[1])
+        # Sin poder consultar Zeus no se decide
+        with mock.patch.object(recaudo, 'valores_cuota_moderadora', return_value=None):
+            self.assertIn('Tipo de cobro incorrecto', self._verificar(doc, **capital)[1])
+
     def test_procedimiento_cobrado_como_copago_otra_eps(self):
         # Caso 34134 (Salud Total): la autorización dice cuota moderadora $5.000; en SIESA, copago $5.000
         otra = dict(empresa='EPS002', contrato='SALUD TOTAL CONTRIBUTIVO')

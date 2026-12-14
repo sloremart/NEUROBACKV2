@@ -108,6 +108,26 @@ def datos_recaudo_zeus(estudio: int) -> dict | None:
     }
 
 
+def valores_cuota_moderadora(empresa: str) -> set | None:
+    """
+    Valores de cuota moderadora que existen para la EPS: en Sanitas los de la categoría; en las demás, los que ya
+    se han recaudado como CUOTA MODERADORA en Zeus. None si no se pudo consultar (no se decide nada).
+    """
+    if empresa in EMPRESAS_SANITAS:
+        return {float(v) for v in CUOTA_MODERADORA_SANITAS.values()}
+    try:
+        with connections['zeussalud'].cursor() as cursor:
+            cursor.execute(
+                "SELECT DISTINCT p.valor FROM pagos p JOIN sis_maes sm ON sm.con_estudio = p.con_estudio "
+                "JOIN contratos c ON c.codigo = sm.contrato "
+                "WHERE p.activo = 1 AND UPPER(LTRIM(RTRIM(p.descripcion))) = 'CUOTA MODERADORA' AND c.empresa = %s",
+                [empresa])
+            return {float(v or 0) for (v,) in cursor.fetchall() if v}
+    except Exception as exc:
+        logger.warning("No se pudieron leer las cuotas moderadoras de %s: %s", empresa, exc)
+        return None
+
+
 def _tipo_por_servicio(z: dict):
     """CUOTA_MODERADORA si todos los servicios son consultas, COPAGO si ninguno lo es; None si hay de ambos."""
     consultas = z["consultas"]
@@ -285,6 +305,17 @@ def verificar_recaudo(recaudo_doc: dict, estudio) -> tuple[str, str] | None:
     if z["regimen"] == REGIMEN_SUBSIDIADO and cobrado_tipo == 'COPAGO' and esperado_tipo == 'CUOTA_MODERADORA':
         esperado_tipo = 'COPAGO'
         debia = nombre['COPAGO'] + (f" de {_pesos(esperado_valor)}" if esperado_valor else '') + cat_txt
+    # Consulta cobrada como COPAGO por el mismo valor de la autorización, cuando ese valor no está creado como cuota
+    # moderadora en Zeus (Capital Salud contributivo "PAGUE ... $6.200", caso 39559): se registra como copago
+    # variable porque no hay cuota moderadora de ese valor; no es hallazgo
+    if (cobrado_tipo == 'COPAGO' and esperado_tipo == 'CUOTA_MODERADORA' and cm <= TOLERANCIA_PESOS
+            and esperado_valor and abs(cp - esperado_valor) <= TOLERANCIA_PESOS
+            and _tipo_por_servicio(z) == 'CUOTA_MODERADORA'):
+        creados = valores_cuota_moderadora(z["empresa"])
+        if creados is not None and not any(abs(esperado_valor - v) <= TOLERANCIA_PESOS for v in creados):
+            logger.info("Admisión %s: consulta cobrada como copago %s; ese valor no es cuota moderadora en Zeus %s",
+                        estudio, cp, sorted(creados))
+            return ('INFORMACION', notas[0]) if notas else None
     if cobrado_tipo != esperado_tipo:
         return 'RECAUDO', "; ".join([f"Tipo de cobro incorrecto: se recaudó {cobrado_txt}; debía ser {debia}"]
                                     + notas)
