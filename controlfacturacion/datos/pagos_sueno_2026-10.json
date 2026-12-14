@@ -1,6 +1,6 @@
 {
  "periodo": "2026-10",
- "fuente": "Facturas de octubre 2026 de las Dras. Llanes y Edna Gonz\u00e1lez",
+ "fuente": "Facturas de octubre 2026 de las Dras. Llanes, Edna Gonz\u00e1lez y Sara Lanau",
  "pagos": [
   {
    "sis_deta_id": 35471,
@@ -1456,6 +1456,132 @@
    "estudio": 33506,
    "cod_medico": 25,
    "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 42522,
+   "estudio": 20171,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 39858,
+   "estudio": 18878,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43320,
+   "estudio": 20527,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43929,
+   "estudio": 20791,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44574,
+   "estudio": 21044,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44667,
+   "estudio": 21067,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45504,
+   "estudio": 21441,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45662,
+   "estudio": 21534,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45837,
+   "estudio": 21629,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45649,
+   "estudio": 21524,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 46036,
+   "estudio": 31747,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47319,
+   "estudio": 32363,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47043,
+   "estudio": 32218,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47837,
+   "estudio": 32628,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47758,
+   "estudio": 32594,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49493,
+   "estudio": 33513,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49283,
+   "estudio": 33386,
+   "cod_medico": 18,
+   "valor": 140855,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 51235,
+   "estudio": 34437,
+   "cod_medico": 18,
+   "valor": 140855,
    "cups": "891704"
   }
  ]
