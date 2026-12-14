@@ -459,6 +459,14 @@ def es_doppler(t) -> bool:
     return 'DOPPLER' in plano(getattr(t, 'descripcion', ''))
 
 
+def es_ecografia(t, descripcion: str = '') -> bool:
+    """Ecografía (CUPS 881..., no doppler): se paga por la cantidad facturada."""
+    if es_doppler(t):
+        return False
+    return cups_base(getattr(t, 'cups', '') or '').startswith('881') or 'ECOGRAF' in plano(
+        f"{descripcion} {getattr(t, 'descripcion', '')}")
+
+
 def es_tarifa_hora(t) -> bool:
     """Tarifa de un médico pagado por horas de agenda (encabezado 'SOFY (HORA)' en el Excel)."""
     return '(HORA)' in plano(getattr(t, 'encabezado', ''))
@@ -530,7 +538,7 @@ def paga_por_cantidad(tarifa, descripcion: str = '') -> bool:
     """
     if tarifa.tipo in ('PORCENTAJE', 'ESCALONADO'):
         return False
-    if tarifa.tipo == 'POR_PUNTO' or tarifa.por_unidad or es_doppler(tarifa):
+    if tarifa.tipo == 'POR_PUNTO' or tarifa.por_unidad or es_doppler(tarifa) or es_ecografia(tarifa, descripcion):
         return True
     texto = plano(f"{descripcion} {getattr(tarifa, 'descripcion', '')}")
     return bool(re.search(POR_CANTIDAD, texto)) and getattr(tarifa, 'grupo', '') != 'PARTICULAR'
@@ -568,6 +576,8 @@ def calcular_honorario(tarifa, cantidad, valor_facturado, procedimientos_admisio
         return _redondear(valor * cantidad), alertas
     if es_doppler(tarifa):
         return _redondear(valor), alertas   # la cantidad ya eligió la tarifa unilateral o bilateral
+    if es_ecografia(tarifa, descripcion):
+        return _redondear(valor * cantidad), alertas
     if cantidad > 1:
         alertas.append(f"Cantidad {int(cantidad)}: la tarifa es por estudio, verificar")
     return _redondear(valor), alertas

@@ -161,6 +161,15 @@ class ReglasNoviembreTests(SimpleTestCase):
         part = _tarifa(cups='952303', valor=Decimal('150000'), grupo='PARTICULAR', descripcion='POTENCIALES VISUALES')
         self.assertEqual(h.calcular_honorario(part, 2, 0)[0], Decimal('150000'))
 
+    def test_ecografia_por_cantidad(self):
+        eco = _tarifa(cups='881611', valor=Decimal('21000'), descripcion='ECOGRAFIA ARTICULAR DE CODO')
+        valor, alertas = h.calcular_honorario(eco, 2, 0)
+        self.assertEqual(valor, Decimal('42000'))
+        self.assertFalse(alertas)
+        self.assertTrue(h.paga_por_cantidad(eco))
+        dop = _tarifa(cups='882308', valor=Decimal('64437'), descripcion='ECOGRAFIA DOPPLER DE VASOS ARTERIALES')
+        self.assertEqual(h.calcular_honorario(dop, 2, 0)[0], Decimal('64437'))
+
     def test_doppler_por_cantidad(self):
         tarifas = [
             _tarifa(cups='882308', valor=Decimal('64437'), descripcion='ECOGRAFIA DOPPLER DE VASOS ARTERIALES DE MIEMBROS INFERIORES'),
