@@ -1655,7 +1655,9 @@ def _es_recien_nacido(nombre) -> bool:
     """'HIJA DE MARILYN', 'HIJO DE ...', 'RN DE ...', 'RECIEN NACIDO', 'NN': bebé aún sin nombre registrado."""
     import unicodedata
     n = unicodedata.normalize('NFKD', str(nombre or '')).encode('ascii', 'ignore').decode().upper()
-    return bool(re.search(r'\b(HIJ[OA]|RN|R\.N\.?|NN)\s+(DE|DEL)\b|\bRECIEN\s+NACID[OA]\b|^\s*(RN|NN)\b', n))
+    # 'HIJADEANGI' (pegado en el escaneo, caso 40800)
+    return bool(re.search(r'\b(HIJ[OA]|RN|R\.N\.?|NN)\s+(DE|DEL)\b|\bHIJ[OA]DEL?[A-Z]{2,}|\bRECIEN\s+NACID[OA]\b|'
+                          r'^\s*(RN|NN)\b', n))
 
 
 def _es_profesional(nombre, profesionales) -> bool:
@@ -1737,17 +1739,34 @@ def _documento_de_la_mama(nombre, datos_admision: dict) -> bool:
     un apellido con él: la orden del recién nacido se hace a nombre de la mamá (caso 33358: orden a nombre de la
     mamá con observación RECIEN NACIDO; el primer apellido de la mamá es el segundo del bebé).
     """
+    from difflib import SequenceMatcher
+    if not _menor_de_un_ano(datos_admision):
+        return False
+    apellidos = set(_tokens_nombre(datos_admision.get('apellidos')))
+    doc = set(_tokens_nombre(nombre)) - set(_NO_SON_NOMBRE)
+    # El escaneo lee mal el apellido ('HERNANDEZ' leído 'HERNAN', caso 40800): comienzo de 5+ letras o muy parecido
+    return any(a == d or (min(len(a), len(d)) >= 5 and (a.startswith(d) or d.startswith(a)))
+               or (len(a) >= 5 and SequenceMatcher(None, a, d).ratio() >= 0.8)
+               for a in apellidos for d in doc)
+
+
+def _menor_de_un_ano(datos_admision: dict) -> bool:
+    """Paciente con menos de un año a la fecha de la admisión."""
     from datetime import date
     try:
         nacimiento = date.fromisoformat(str(datos_admision.get('fecha_nacimiento') or '')[:10])
         referencia = date.fromisoformat(str(datos_admision.get('fecha') or '')[:10] or str(date.today()))
     except ValueError:
         return False
-    if not (0 <= (referencia - nacimiento).days < 366):
-        return False
-    apellidos = set(_tokens_nombre(datos_admision.get('apellidos')))
-    doc = set(_tokens_nombre(nombre)) - set(_NO_SON_NOMBRE)
-    return bool(apellidos & doc)
+    return 0 <= (referencia - nacimiento).days < 366
+
+
+def _con_certificado_nacido_vivo(resultado: dict, texto: str) -> bool:
+    """El documento identifica al paciente con CN (certificado de nacido vivo): número provisional del bebé."""
+    import unicodedata
+    ident = unicodedata.normalize('NFKD', str(resultado.get('identificacion_documento') or '')).upper()
+    t = unicodedata.normalize('NFKD', texto or '').upper()
+    return bool(re.match(r'\s*C\.?\s*N\b', ident) or re.search(r'\bC\.?N\.?\s*\d{8,}', t))
 
 
 def _clasificar_paciente(resultado: dict, texto: str, datos_admision: dict) -> str:
@@ -1772,6 +1791,10 @@ def _clasificar_paciente(resultado: dict, texto: str, datos_admision: dict) -> s
         return "misma_persona"
     if _documento_de_la_mama(resultado.get('nombre_documento') or resultado.get('paciente_documento'),
                              datos_admision):
+        return "misma_persona"
+    # Bebé menor de un año y el documento trae su número de nacido vivo (CN): la orden es del recién nacido
+    # aunque el nombre (de la mamá, leído mal del escaneo) no coincida (caso 40800)
+    if _menor_de_un_ano(datos_admision) and _con_certificado_nacido_vivo(resultado, texto):
         return "misma_persona"
 
     # PDF digital: el "paciente" leído es el médico que firma (va con R.M., registro o especialidad, caso 34508)

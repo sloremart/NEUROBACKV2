@@ -2496,6 +2496,19 @@ class OrdenRecienNacidoMamaTests(SimpleTestCase):
         self.assertEqual(r[0], DESCARTADO)
         self.assertIn('mamá', r[1])
 
+    def test_escaneo_mal_leido_hija_de_pegado_y_cn(self):
+        """Caso 40800: 'GOMEZ RUIZ HIJADEMARIA ELENA' con CN; el escaneo lee 'GOMIZ RUIZ HUADEMARIO ELENA'."""
+        from gedocumental.services.ai_revision import (_clasificar_paciente, _documento_de_la_mama,
+                                                       _es_recien_nacido)
+        self.assertTrue(_es_recien_nacido('GOMEZ RUIZ HIJADEMARIA ELENA'))
+        self.assertFalse(_es_recien_nacido('HIJANO PEREZ'))
+        self.assertTrue(_documento_de_la_mama('GOMIZ RUIZ HUADEMARIO ELENA', self.ADM))
+        r = {'nombre_documento': 'CARLOS TOVAR RUIZ', 'identificacion_documento': 'CN 26091012345678'}
+        self.assertEqual(_clasificar_paciente(r, '', self.ADM), 'misma_persona')
+        # Mayor de un año con CN: no aplica
+        adulto = dict(self.ADM, fecha_nacimiento='2000-01-01')
+        self.assertEqual(_clasificar_paciente(r, '', adulto), 'otra_persona')
+
 
 class NombreDelMedicoTests(SimpleTestCase):
     """Caso 34508: la IA tomó como paciente a la médica que firma la última hoja de la orden (R.M., especialidad)."""
