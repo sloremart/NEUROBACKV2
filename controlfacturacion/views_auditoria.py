@@ -17,6 +17,7 @@ Auditoría de honorarios médicos — /api/v2/gestion-facturacion/auditoria/...
 Reglas en controlfacturacion/services/honorarios.py.
 """
 
+import hashlib
 import io
 import os
 import re
@@ -27,6 +28,7 @@ from collections import Counter, defaultdict
 from copy import copy
 from decimal import Decimal, InvalidOperation
 
+from django.core.cache import cache
 from django.db import connections, transaction
 from django.http import HttpResponse, JsonResponse
 from rest_framework.decorators import api_view, permission_classes
@@ -75,6 +77,36 @@ def _num(v):
     return float(v) if v is not None else None
 
 
+# Caché de los datos que no son del auditor: construir() cruza Zeus, GE (documentos) y el médico de los resultados
+# (~20 s por mes) y se llamaba en cada clic (resumen, detalle de cada médico, cada OK/glosa). Esos datos se guardan
+# unos minutos; las decisiones del auditor, tarifas, Lumier y cierres se leen siempre en vivo.
+# invalidar_cache_auditoria() los descarta (fin de la lectura de resultados, ?refrescar=1).
+CACHE_AUDITORIA_SEG = 600
+_CACHE_AUD_VERSION = 'aud-version'
+
+
+def invalidar_cache_auditoria():
+    try:
+        cache.incr(_CACHE_AUD_VERSION)
+    except ValueError:
+        cache.set(_CACHE_AUD_VERSION, 2, None)
+
+
+def _memo(nombre: str, fn, *args):
+    """fn(*args) guardado en caché (la caché devuelve una copia: el llamador la puede modificar)."""
+    version = cache.get_or_set(_CACHE_AUD_VERSION, 1, None)
+    clave = f"aud:{version}:{nombre}:{hashlib.md5(repr(args).encode()).hexdigest()}"
+    valor = cache.get(clave)
+    if valor is None:
+        valor = fn(*args)
+        cache.set(clave, valor, CACHE_AUDITORIA_SEG)
+    return valor
+
+
+def _orden(conjunto) -> tuple:
+    return tuple(sorted(conjunto))
+
+
 def medicos_zeus() -> list[dict]:
     with connections['zeussalud'].cursor() as cur:
         cur.execute("SELECT codigo, nombre, especialidad FROM Medicos")
@@ -99,6 +131,10 @@ INICIO_CONTROL_SUENO = '2026-10'
 
 
 def _lineas_zeus(periodo: str) -> list[dict]:
+    return _memo('lineas_zeus', _lineas_zeus_sin_cache, periodo)
+
+
+def _lineas_zeus_sin_cache(periodo: str) -> list[dict]:
     inicio, fin = h.rango_periodo(periodo)
     with connections['zeussalud'].cursor() as cur:
         cur.execute(
@@ -244,7 +280,7 @@ def construir(periodo: str) -> dict:
     """Líneas del mes con honorario calculado, decisiones del auditor y hallazgos de Lumier."""
     # CUPS que no se le cuentan a un médico en particular (ej. 890426 / 890202 al Dr. Carrasquilla)
     lineas = [l for l in _lineas_zeus(periodo) if not h.excluido_medico(l['cod_servicio'], l['cod_medico_zeus'])]
-    medicos = {m['codigo']: m for m in medicos_zeus()}
+    medicos = {m['codigo']: m for m in _memo('medicos', medicos_zeus)}
     # Puntos de bloqueo MRC del mes de cada médico que cobra de una bolsa (Dr. Velasco, contrato MRC)
     puntos_bloqueo = defaultdict(float)
     for l in lineas:
@@ -316,18 +352,23 @@ def construir(periodo: str) -> dict:
             valor_hora[cod] = max(t.valor for t in de_hora)
     for l in lineas:
         l['tipo'] = 'SERVICIO'
-    lineas += _lineas_agenda(periodo, valor_hora)
+    lineas += _memo('agenda', _lineas_agenda, periodo, valor_hora)
     decisiones = {d.sis_deta_id: d for d in AuditoriaLinea.objects.filter(
         sis_deta_id__in=[l['sis_deta_id'] for l in lineas])} if lineas else {}
     # Médico que firma los RESULTADOS de cada admisión (leído con leer_medicos_resultados / botón de la pestaña)
-    res_medico = mres.medicos_por_estudio({l['estudio'] for l in lineas if l['tipo'] == 'SERVICIO'})
+    # Mientras se leen los resultados no se usa la caché: la pantalla debe ir mostrando lo que ya se leyó
+    leyendo = bool(_leyendo())
+    estudios_srv = _orden({l['estudio'] for l in lineas if l['tipo'] == 'SERVICIO'})
+    res_medico = (mres.medicos_por_estudio(set(estudios_srv)) if leyendo
+                  else _memo('medico_resultado', lambda e: mres.medicos_por_estudio(set(e)), estudios_srv))
     # Electrodiagnóstico: nervios / extremidades que trae el resultado (se paga por unidad)
-    cant_res = cres.por_estudio({l['estudio'] for l in lineas
-                                 if l['tipo'] == 'SERVICIO' and cres.es_electro(l['cod_servicio'])})
+    electro = _orden({l['estudio'] for l in lineas
+                      if l['tipo'] == 'SERVICIO' and cres.es_electro(l['cod_servicio'])})
+    cant_res = (cres.por_estudio(set(electro)) if leyendo
+                else _memo('cantidad_resultado', lambda e: cres.por_estudio(set(e)), electro))
     # ORDEN y AUTORIZACION de cada admisión: la cantidad facturada debe estar soportada (revisión IA de GE)
-    estudios_srv = {l['estudio'] for l in lineas if l['tipo'] == 'SERVICIO'}
-    docs_adm = cdoc.por_estudio(estudios_srv)
-    exigidos_adm = _documentos_exigidos(estudios_srv)
+    docs_adm = _memo('documentos', lambda e: cdoc.por_estudio(set(e)), estudios_srv)
+    exigidos_adm = _memo('exigidos', lambda e: _documentos_exigidos(set(e)), estudios_srv)
 
     # Misma prestación (paciente, CUPS, día) en dos admisiones distintas: posible admisión duplicada en SIESA
     # (caso 2026-12-10: eco obstétrica en 33866 y 39219 el mismo día; la nómina la pagó una vez)
@@ -1638,6 +1679,7 @@ def _leer_en_segundo_plano(periodo: str, estudios: set, electro: set | None = No
             os.remove(_BLOQUEO_LECTURA)
         except OSError:
             pass
+        invalidar_cache_auditoria()
         conns.close_all()
 
 
