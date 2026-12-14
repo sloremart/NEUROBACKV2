@@ -1,0 +1,1462 @@
+{
+ "periodo": "2026-10",
+ "fuente": "Facturas de octubre 2026 de las Dras. Llanes y Edna Gonz\u00e1lez",
+ "pagos": [
+  {
+   "sis_deta_id": 35471,
+   "estudio": 16674,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 35906,
+   "estudio": 16887,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 36702,
+   "estudio": 17262,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 36674,
+   "estudio": 17251,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 37922,
+   "estudio": 17906,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 38342,
+   "estudio": 18154,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 38344,
+   "estudio": 18156,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 38724,
+   "estudio": 18347,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 39553,
+   "estudio": 18738,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 39002,
+   "estudio": 18465,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 40364,
+   "estudio": 19160,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 40600,
+   "estudio": 19299,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 40948,
+   "estudio": 19460,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 41612,
+   "estudio": 19762,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 41845,
+   "estudio": 19866,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 42546,
+   "estudio": 20190,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 42983,
+   "estudio": 20386,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43411,
+   "estudio": 20559,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43412,
+   "estudio": 20560,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44080,
+   "estudio": 20837,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44044,
+   "estudio": 20822,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45559,
+   "estudio": 21458,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45093,
+   "estudio": 21261,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45866,
+   "estudio": 31647,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45823,
+   "estudio": 21620,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45874,
+   "estudio": 31655,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 46111,
+   "estudio": 31777,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 46950,
+   "estudio": 32164,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 52035,
+   "estudio": 34835,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47341,
+   "estudio": 32373,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47755,
+   "estudio": 32592,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 48359,
+   "estudio": 32875,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 48784,
+   "estudio": 33101,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49181,
+   "estudio": 33318,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49415,
+   "estudio": 33477,
+   "cod_medico": 58,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 41401,
+   "estudio": 19671,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 42504,
+   "estudio": 20168,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 42246,
+   "estudio": 20047,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 42291,
+   "estudio": 20082,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 42986,
+   "estudio": 20387,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 42908,
+   "estudio": 20365,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 41960,
+   "estudio": 19917,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43217,
+   "estudio": 20481,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43281,
+   "estudio": 20515,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 43230,
+   "estudio": 20489,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 42557,
+   "estudio": 20197,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43191,
+   "estudio": 20466,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43170,
+   "estudio": 20457,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43415,
+   "estudio": 20563,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 42606,
+   "estudio": 20220,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43255,
+   "estudio": 20501,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43414,
+   "estudio": 20562,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44079,
+   "estudio": 20836,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44028,
+   "estudio": 20814,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 43905,
+   "estudio": 20781,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44040,
+   "estudio": 20820,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43995,
+   "estudio": 20805,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44684,
+   "estudio": 21070,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43877,
+   "estudio": 20760,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 43672,
+   "estudio": 20678,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44371,
+   "estudio": 20975,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 44693,
+   "estudio": 21071,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45165,
+   "estudio": 21280,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44849,
+   "estudio": 21145,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45090,
+   "estudio": 21260,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 45234,
+   "estudio": 21301,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45014,
+   "estudio": 21222,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44289,
+   "estudio": 20951,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44767,
+   "estudio": 21107,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45461,
+   "estudio": 21432,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 44852,
+   "estudio": 21147,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45513,
+   "estudio": 21442,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45525,
+   "estudio": 21446,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45555,
+   "estudio": 21454,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 38725,
+   "estudio": 18348,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 45772,
+   "estudio": 21586,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45653,
+   "estudio": 21528,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45756,
+   "estudio": 21581,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45008,
+   "estudio": 21219,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 45825,
+   "estudio": 21622,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45451,
+   "estudio": 21423,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45752,
+   "estudio": 21577,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45738,
+   "estudio": 21567,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45869,
+   "estudio": 31650,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45601,
+   "estudio": 21492,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 45873,
+   "estudio": 31654,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45870,
+   "estudio": 31651,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 45046,
+   "estudio": 21239,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 46201,
+   "estudio": 31816,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 35476,
+   "estudio": 16676,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 46219,
+   "estudio": 31821,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 46183,
+   "estudio": 31813,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 46112,
+   "estudio": 31778,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 46688,
+   "estudio": 32014,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 46677,
+   "estudio": 32006,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 46640,
+   "estudio": 31996,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 46316,
+   "estudio": 31839,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47025,
+   "estudio": 32204,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47027,
+   "estudio": 32206,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47019,
+   "estudio": 32201,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 47013,
+   "estudio": 32197,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47037,
+   "estudio": 32213,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47394,
+   "estudio": 32392,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 47315,
+   "estudio": 32361,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 47396,
+   "estudio": 32394,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47011,
+   "estudio": 32196,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47454,
+   "estudio": 32422,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47390,
+   "estudio": 32390,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 46964,
+   "estudio": 32176,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 47547,
+   "estudio": 32468,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47551,
+   "estudio": 32472,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47550,
+   "estudio": 32471,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47573,
+   "estudio": 32490,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 47542,
+   "estudio": 32463,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47562,
+   "estudio": 32480,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 47572,
+   "estudio": 32489,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 37147,
+   "estudio": 17464,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47919,
+   "estudio": 32654,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47972,
+   "estudio": 32671,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 47953,
+   "estudio": 32663,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47630,
+   "estudio": 32524,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 48285,
+   "estudio": 32837,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 47855,
+   "estudio": 32639,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 48539,
+   "estudio": 32940,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47881,
+   "estudio": 32646,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 48752,
+   "estudio": 33088,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 48701,
+   "estudio": 33052,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 48816,
+   "estudio": 33113,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 48706,
+   "estudio": 33058,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49133,
+   "estudio": 33281,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49252,
+   "estudio": 33365,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 49222,
+   "estudio": 33349,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49008,
+   "estudio": 33224,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49508,
+   "estudio": 33520,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49515,
+   "estudio": 33526,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49693,
+   "estudio": 33609,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 49704,
+   "estudio": 33616,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49595,
+   "estudio": 33558,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49524,
+   "estudio": 33532,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49397,
+   "estudio": 33467,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49804,
+   "estudio": 33683,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49664,
+   "estudio": 33596,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49806,
+   "estudio": 33685,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 49235,
+   "estudio": 33354,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49805,
+   "estudio": 33684,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49197,
+   "estudio": 33330,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50078,
+   "estudio": 33828,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50057,
+   "estudio": 33822,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49944,
+   "estudio": 33776,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50072,
+   "estudio": 33823,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 49864,
+   "estudio": 33728,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49947,
+   "estudio": 33779,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50041,
+   "estudio": 33817,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50386,
+   "estudio": 34008,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50281,
+   "estudio": 33961,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49992,
+   "estudio": 33804,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50269,
+   "estudio": 33950,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50428,
+   "estudio": 34020,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50262,
+   "estudio": 33943,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 40099,
+   "estudio": 19006,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 42812,
+   "estudio": 20324,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43413,
+   "estudio": 20561,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 45817,
+   "estudio": 21614,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 46920,
+   "estudio": 32148,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 40448,
+   "estudio": 19213,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 48818,
+   "estudio": 33114,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 43019,
+   "estudio": 20401,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 42369,
+   "estudio": 20131,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 44034,
+   "estudio": 20817,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45775,
+   "estudio": 21589,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 50260,
+   "estudio": 33941,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47829,
+   "estudio": 32626,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45800,
+   "estudio": 21607,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45592,
+   "estudio": 21483,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45868,
+   "estudio": 31649,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50739,
+   "estudio": 34183,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50600,
+   "estudio": 34127,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50743,
+   "estudio": 34187,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 50516,
+   "estudio": 34080,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50374,
+   "estudio": 34002,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 49876,
+   "estudio": 33733,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 51032,
+   "estudio": 34344,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 51200,
+   "estudio": 34424,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 51620,
+   "estudio": 34615,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 51623,
+   "estudio": 34619,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 51827,
+   "estudio": 34690,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 51589,
+   "estudio": 34605,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 51592,
+   "estudio": 34606,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 51656,
+   "estudio": 34640,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 51883,
+   "estudio": 34730,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 51890,
+   "estudio": 34736,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 51849,
+   "estudio": 34700,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 51884,
+   "estudio": 34731,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 51892,
+   "estudio": 34738,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45594,
+   "estudio": 21485,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 49803,
+   "estudio": 33682,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50740,
+   "estudio": 34184,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45867,
+   "estudio": 31648,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 45872,
+   "estudio": 31653,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 46264,
+   "estudio": 31830,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 47034,
+   "estudio": 32210,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 48562,
+   "estudio": 32950,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49722,
+   "estudio": 33623,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50387,
+   "estudio": 34009,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 50741,
+   "estudio": 34185,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 51141,
+   "estudio": 34392,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891703"
+  },
+  {
+   "sis_deta_id": 47973,
+   "estudio": 32672,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  },
+  {
+   "sis_deta_id": 49468,
+   "estudio": 33506,
+   "cod_medico": 25,
+   "valor": 119185,
+   "cups": "891704"
+  }
+ ]
+}
