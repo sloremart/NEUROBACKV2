@@ -1629,6 +1629,8 @@ def _buscar_palabra(palabra: str, lista: list) -> str | None:
 
 
 # Palabras que la IA a veces devuelve como "nombre" y no lo son
+_ROTULOS_NOMBRE = {'primer', 'primero', 'segundo', 'apellido', 'apellidos', 'nombres'}
+
 _NO_SON_NOMBRE = {'resultado', 'documento', 'informe', 'reporte', 'paciente', 'nombre', 'aparece', 'examen',
                   'estudio', 'historia', 'clinica', 'usuario', 'aplica', 'identificacion', 'datos',
                   # Rótulos de columnas que se pegan al nombre en autorizaciones ("MARTI-TR EDAD")
@@ -1995,6 +1997,9 @@ def _mismo_paciente(resultado: dict, datos_admision: dict) -> bool:
     if not doc:
         # Sin nombre legible: solo el número de documento decide
         return bool(id_adm and id_doc == id_adm)
+    # Rótulos del formulario leídos como nombre ("Primer Nombre: LUIS Segundo Nombre: JORGE" leído 'LUIS SEGUNDO
+    # JORGE', caso 40623). Solo si no están en el nombre de Zeus (Segundo también es un nombre de pila)
+    doc = [t for t in doc if not (t in _ROTULOS_NOMBRE and t not in adm)]
     doc = _separar_pegadas(doc, adm)
     # Nombre repetido para llenar el segundo nombre ("MARIANGEL MARIANGEL GARZON SANCHEZ" de una paciente
     # con un solo nombre): es formato del documento, no otra persona ni error de ortografía

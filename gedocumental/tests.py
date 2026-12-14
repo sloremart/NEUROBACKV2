@@ -1210,6 +1210,25 @@ class NombreRepetidoTests(SimpleTestCase):
         self.assertFalse(_mismo_paciente(dict(doc, nombre_documento='MARIANGEL LUCIA GARZON SANCHEZ'), self.ADM))
 
 
+class RotuloSegundoNombreTests(SimpleTestCase):
+    """Caso 40623: 'Primer Nombre: PEDRO Segundo Nombre: JUAN' leído 'PEDRO SEGUNDO JUAN ...'."""
+    ADM = dict(ADMISION, paciente='PEDRO JUAN MORA FICTICIO', identificacion='CC 1234567')
+
+    def test_rotulo_segundo_no_es_nombre(self):
+        from gedocumental.services.ai_revision import _mismo_paciente
+        doc = {'nombre_documento': 'PEDRO SEGUNDO JUAN MORA FICTICIO', 'identificacion_documento': '1234567'}
+        self.assertTrue(_mismo_paciente(doc, self.ADM))
+        desc = ("Nombre del usuario incorrecto: documento 'PEDRO SEGUNDO JUAN MORA FICTICIO', "
+                "admisión 'PEDRO JUAN MORA FICTICIO'.")
+        self.assertEqual(evaluar_hallazgo('ORDEN', desc, self.ADM)[0], CORREGIDO)
+
+    def test_segundo_como_nombre_real_se_valida(self):
+        from gedocumental.services.ai_revision import _mismo_paciente
+        adm = dict(self.ADM, paciente='SEGUNDO PEDRO MORA FICTICIO')
+        self.assertTrue(_mismo_paciente({'nombre_documento': 'SEGUNDO PEDRO MORA FICTICIO'}, adm))
+        self.assertFalse(_mismo_paciente({'nombre_documento': 'SEGUNDO PABLO MORA FICTICIO'}, adm))
+
+
 class NombreAbreviadoTests(SimpleTestCase):
     """Caso 35838: la IA tomó la firma 'Ann G Carrizo'; el campo impreso dice ANNY GICED CARRIZO CHOURIO."""
     ADM = dict(ADMISION, paciente='ANNY GICED CARRIZO CHOURIO', identificacion='PT 5963952')
