@@ -5,6 +5,7 @@ Lee el médico que firma los RESULTADOS de las admisiones de un mes (auditoría 
     python manage.py leer_medicos_resultados --periodo 2026-10
     python manage.py leer_medicos_resultados --admision 34102 --forzar
     python manage.py leer_medicos_resultados --periodo 2026-11 --sin-medico   # relee los que quedaron sin médico
+    python manage.py leer_medicos_resultados --periodo 2026-11 --paciente     # relee los que tomaron al paciente
 """
 
 import os
@@ -25,6 +26,8 @@ class Command(BaseCommand):
         parser.add_argument('--forzar', action='store_true', help='Vuelve a leer los ya leídos')
         parser.add_argument('--sin-medico', action='store_true',
                             help='Vuelve a leer solo los leídos en los que no se identificó el médico')
+        parser.add_argument('--paciente', action='store_true',
+                            help='Vuelve a leer los leídos con un médico cuyo nombre coincide con el del paciente')
 
     def handle(self, *args, **o):
         # Prioridad baja: convertir PDFs a imagen usa CPU; el servidor web y Zeus van primero
@@ -50,7 +53,8 @@ class Command(BaseCommand):
                 self.stdout.write(f'  {hechos}/{total}')
                 self.stdout.flush()   # avance visible aunque la salida vaya a un archivo (docker exec -d)
 
-        conteo = mres.procesar(estudios, forzar=o['forzar'], progreso=progreso, sin_medico=o['sin_medico'])
+        conteo = mres.procesar(estudios, forzar=o['forzar'], progreso=progreso, sin_medico=o['sin_medico'],
+                                paciente=o['paciente'])
         self.stdout.write(self.style.SUCCESS(
             f"Resultados: {conteo['archivos']} | leídos ahora: {conteo['leidos']} | sin médico identificado: "
             f"{conteo['sin_medico']} | errores: {conteo['errores']}"))

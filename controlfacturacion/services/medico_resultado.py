@@ -53,11 +53,19 @@ def _palabras(nombre) -> list[str]:
     return [t for t in h.tokens(nombre) if len(t) >= 3 and t not in ('DEL', 'LAS', 'LOS')]
 
 
-def medicos_en_texto(texto: str, medicos: list[dict]) -> set[int]:
+def es_nombre_paciente(palabras, paciente: str) -> bool:
+    """Las palabras halladas son todas del nombre del paciente (caso 37421: paciente WILSON CASTRO JAIME tomado
+    como el Dr. WILSON EBERTO GUZMAN CASTRO)."""
+    del_paciente = set(_palabras(paciente))
+    return bool(del_paciente) and set(palabras) <= del_paciente
+
+
+def medicos_en_texto(texto: str, medicos: list[dict], paciente: str = '') -> set[int]:
     """
     Códigos de Zeus de los médicos cuyo nombre aparece en el texto: al menos dos palabras del nombre en el mismo
     renglón (o en el renglón siguiente), y una de ellas un apellido (las dos últimas palabras del nombre en Zeus).
-    No cuentan los renglones del médico que remite, de quien imprime, etc.
+    No cuentan los renglones del médico que remite, de quien imprime, etc., ni las palabras que solo son del
+    nombre del paciente.
     """
     renglones = [h.plano(r) for r in str(texto or '').splitlines()]
     renglones = [r for r in renglones if r and not RENGLON_OTRO_MEDICO.search(r)]
@@ -72,12 +80,13 @@ def medicos_en_texto(texto: str, medicos: list[dict]) -> set[int]:
             continue
         apellidos = set(palabras[-2:]) if len(palabras) >= 3 else {palabras[-1]}
         # Dos palabras del nombre seguidas sin espacio (PDF del equipo con el texto pegado: "WILLINGTONCHONA")
-        pegados = [a + b for i, a in enumerate(palabras) for b in palabras[i + 1:]
+        pegados = [(a + b, a, b) for i, a in enumerate(palabras) for b in palabras[i + 1:]
                    if ({a, b} & apellidos) and len(a + b) >= 10]
         for v in ventanas:
             presentes = {p for p in palabras if f' {p} ' in v}
             compacto = v.replace(' ', '')
-            if (len(presentes) >= 2 and presentes & apellidos) or any(x in compacto for x in pegados):
+            if ((len(presentes) >= 2 and presentes & apellidos and not es_nombre_paciente(presentes, paciente))
+                    or any(x in compacto for x, a, b in pegados if not es_nombre_paciente((a, b), paciente))):
                 encontrados.add(int(m['codigo']))
                 break
     return encontrados
@@ -180,12 +189,15 @@ def _sin_titulo(nombre: str) -> str:
     return ' '.join(re.sub(r'[\d.\-]+', ' ', nombre).split())
 
 
-def _leer_con_ia(imagenes: list[str], medicos: list[dict], activos: set | None) -> tuple[list[str], set]:
+def _leer_con_ia(imagenes: list[str], medicos: list[dict], activos: set | None,
+                 paciente: str = '') -> tuple[list[str], set]:
     nombres = _nombres_por_ia(imagenes, _candidatos(medicos, activos))
+    # Si la IA devolvió el nombre del paciente no es el médico
+    nombres = [n for n in nombres if not es_nombre_paciente(_palabras(_sin_titulo(n)), paciente)]
     return nombres, {c for c in (h.asociar_medico(_sin_titulo(n), medicos, activos) for n in nombres) if c}
 
 
-def leer_medico(ruta: str, medicos: list[dict], activos: set | None = None) -> dict:
+def leer_medico(ruta: str, medicos: list[dict], activos: set | None = None, paciente: str = '') -> dict:
     """{'cod_medicos': {..}, 'nombres': '...', 'modo': 'texto'|'imagen'}. Lanza excepción si no se pudo leer."""
     if not os.path.exists(ruta):
         raise FileNotFoundError(f'No existe el archivo {ruta}')
@@ -194,34 +206,54 @@ def leer_medico(ruta: str, medicos: list[dict], activos: set | None = None) -> d
         _, imagenes = _leer_documento(ruta, 'RESULTADO')   # foto o imagen subida
         if not imagenes:
             raise ValueError('La imagen no se pudo leer')
-        nombres, cods = _leer_con_ia(imagenes, medicos, activos)
+        nombres, cods = _leer_con_ia(imagenes, medicos, activos, paciente)
         return {'cod_medicos': cods, 'nombres': ', '.join(nombres), 'modo': 'imagen'}
 
     pdf = _abrir_pdf(ruta)
     try:
         texto = _texto_paginas(pdf)
-        cods = medicos_en_texto(texto, medicos) if len(texto.strip()) >= MIN_TEXTO else set()
+        cods = medicos_en_texto(texto, medicos, paciente) if len(texto.strip()) >= MIN_TEXTO else set()
         if cods:
             nombres = ', '.join(m['nombre'] for m in medicos if int(m['codigo']) in cods)
             return {'cod_medicos': cods, 'nombres': nombres, 'modo': 'texto'}
         # El nombre no está en el texto (escaneado, o firma y sello pegados como imagen): lo lee la IA.
         # Primero SOLO la página 1: en los EEG y estudios con trazos la firma va en la primera y las demás son
         # los trazos del examen, pesados y sin la firma (caso 36673)
-        nombres, cods = _leer_con_ia(_imagenes_paginas(pdf, [0]), medicos, activos)
+        nombres, cods = _leer_con_ia(_imagenes_paginas(pdf, [0]), medicos, activos, paciente)
         # Después: la página 2 (polisomnografía: la firma va en la segunda hoja) y las últimas
         ultimas = sorted({i for i in (1, *indices_firma(len(pdf))) if 0 < i < len(pdf)})
         if not cods and ultimas:
             # Escaneado de varias páginas con la firma al final
-            mas, cods = _leer_con_ia(_imagenes_paginas(pdf, ultimas), medicos, activos)
+            mas, cods = _leer_con_ia(_imagenes_paginas(pdf, ultimas), medicos, activos, paciente)
             nombres += mas
     finally:
         pdf.close()
     return {'cod_medicos': cods, 'nombres': ', '.join(nombres), 'modo': 'imagen'}
 
 
-def procesar(estudios, forzar: bool = False, progreso=None, sin_medico: bool = False) -> dict:
+def pacientes_por_estudio(estudios) -> dict:
+    """{estudio: nombre del paciente} de Zeus."""
+    from django.db import connections
+    from gedocumental.services.ai_revision import _reparar_texto
+    estudios = sorted({int(e) for e in estudios})
+    salida = {}
+    with connections['zeussalud'].cursor() as cur:
+        for i in range(0, len(estudios), 1000):
+            lote = estudios[i:i + 1000]
+            cur.execute(
+                f"""SELECT sm.con_estudio, COALESCE(sp.primer_nom,'') + ' ' + COALESCE(sp.segundo_nom,'') + ' '
+                           + COALESCE(sp.primer_ape,'') + ' ' + COALESCE(sp.segundo_ape,'')
+                    FROM sis_maes sm JOIN sis_paci sp ON sp.autoid = sm.autoid
+                    WHERE sm.con_estudio IN ({','.join(['%s'] * len(lote))})""", lote)
+            salida.update({int(e): ' '.join(_reparar_texto(n or '').split()) for e, n in cur.fetchall()})
+    return salida
+
+
+def procesar(estudios, forzar: bool = False, progreso=None, sin_medico: bool = False,
+             paciente: bool = False) -> dict:
     """
     Lee el médico de los RESULTADOS de esas admisiones que aún no se han leído (o todos con forzar).
+    paciente=True: vuelve a leer los que quedaron con un médico cuyo nombre coincide con el del paciente.
     progreso(hechos, total): se llama después de cada archivo.
     """
     from gedocumental.models import ArchivoFacturacion
@@ -236,14 +268,23 @@ def procesar(estudios, forzar: bool = False, progreso=None, sin_medico: bool = F
     leidos = MedicoResultado.objects.filter(archivo_id__in=[a.pk for a in archivos])
     if sin_medico:   # vuelve a leer los que quedaron sin médico identificado (lectura mejorada)
         leidos = leidos.exclude(cod_medicos='')
+    medicos, activos = medicos_zeus(), _medicos_activos()
+    pacientes = pacientes_por_estudio(estudios)
+    if paciente:
+        # Leídos con un médico que en realidad es el nombre del paciente: se vuelven a leer
+        por_cod = {int(m['codigo']): m['nombre'] for m in medicos}
+        adm = {a.pk: a.Admision_id for a in archivos}
+        sospechosos = {r.archivo_id for r in leidos if any(
+            len(set(_palabras(por_cod.get(int(c), ''))) & set(_palabras(pacientes.get(adm.get(r.archivo_id), '')))) >= 2
+            for c in r.cod_medicos.split(',') if c.strip().isdigit())}
+        leidos = leidos.exclude(archivo_id__in=sospechosos)
     leidos = set(leidos.values_list('archivo_id', flat=True)) if not forzar else set()
     pendientes = [a for a in archivos if a.pk not in leidos and a.RutaArchivo]
-    medicos, activos = medicos_zeus(), _medicos_activos()
     conteo = {'archivos': len(archivos), 'leidos': 0, 'errores': 0, 'sin_medico': 0}
     for n, a in enumerate(pendientes, 1):
         datos = {'admision_id': a.Admision_id, 'cod_medicos': '', 'nombres': '', 'modo': '', 'error': ''}
         try:
-            r = leer_medico(a.RutaArchivo.path, medicos, activos)
+            r = leer_medico(a.RutaArchivo.path, medicos, activos, pacientes.get(a.Admision_id, ''))
             datos.update(cod_medicos=','.join(str(c) for c in sorted(r['cod_medicos'])), nombres=r['nombres'][:500],
                          modo=r['modo'])
             conteo['leidos'] += 1

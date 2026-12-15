@@ -644,3 +644,16 @@ class ReclamoSuenoTests(SimpleTestCase):
 
     def test_pendiente_en_otro_mes_abierto_libre(self):
         self.assertIsNone(self._r(self._d('2026-10', 'PENDIENTE', None)))
+
+
+class MedicoNoEsPacienteTests(SimpleTestCase):
+    def test_nombre_del_paciente_no_es_el_medico(self):
+        from controlfacturacion.services import medico_resultado as mres
+        medicos = [{'codigo': 70, 'nombre': 'WILSON EBERTO GUZMAN CASTRO', 'especialidad': 'NEUROLOGIA'},
+                   {'codigo': 45, 'nombre': 'IVAN AUGUSTO GAONA BARBOSA', 'especialidad': 'NEUROLOGIA'}]
+        texto = ('Identificación: 17357956 Paciente: WILSON CASTRO JAIME\nMédico: GAONA\n'
+                 'CONCLUSION\nDr. IVAN AUGUSTO GAONA\nNeurólogo - Epileptólogo')
+        self.assertEqual(mres.medicos_en_texto(texto, medicos), {70, 45})   # sin saber el paciente
+        self.assertEqual(mres.medicos_en_texto(texto, medicos, 'WILSON CASTRO JAIME'), {45})
+        # Si el médico firma con una palabra que no es del paciente, sí cuenta
+        self.assertEqual(mres.medicos_en_texto('Dr. WILSON GUZMAN CASTRO', medicos, 'WILSON CASTRO JAIME'), {70})
