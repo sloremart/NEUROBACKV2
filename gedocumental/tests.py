@@ -3463,6 +3463,45 @@ class AutorizacionesPorHojaTests(SimpleTestCase):
         self.assertEqual(r['tipo'], 'AUTORIZACION')
 
 
+class AutorizacionesEnTextoTests(SimpleTestCase):
+    """Caso 40964: Salud Total, PDF digital con tres órdenes; 891509 x6 y x10 (Zeus 16) y 930860 x4."""
+    HOJA = ("PROCEDIMIENTO DIAGNOSTICO\nN°.Orden de Direccionamiento: {num} Fecha y Hora: 19 Nov 2026\n"
+            "Documento : 1234567\nTelefono Celular : 3000000000\nNit : 900000000 Código : 32511\n"
+            "No. Solicitud :11192026000000\nCódigo Cant Nombre\n{cups} {cant} {nombre}\n"
+            "PAGOS COMPARTIDOS\nValor : 0\n")
+    TEXTO = (HOJA.format(num='32511-1111111111', cups='8915090000', cant=6, nombre='NEUROCONDUCCION (CADA NERVIO)')
+             + HOJA.format(num='32511-2222222222', cups='8915090000', cant=10, nombre='NEUROCONDUCCION (CADA NERVIO)')
+             + HOJA.format(num='32511-3333333333', cups='9308600000', cant=4, nombre='ELECTROMIOGRAFIA EN CADA'))
+
+    def test_suma_las_ordenes_distintas(self):
+        from gedocumental.services.ai_revision import _autorizaciones_en_texto, _sumar_autorizaciones
+        filas = _autorizaciones_en_texto(self.TEXTO, {'891509': 16, '930860': 4})
+        self.assertEqual(_sumar_autorizaciones(filas), {'891509': 16, '930860': 4})
+        # La misma orden repetida no se suma dos veces
+        doble = self.HOJA.format(num='32511-1', cups='8915090000', cant=6, nombre='NEUROCONDUCCION') * 2
+        self.assertEqual(_sumar_autorizaciones(_autorizaciones_en_texto(doble, {'891509': 12})), {'891509': 6})
+
+    def test_hallazgo_se_descarta(self):
+        import json
+        from django.test import override_settings
+        from gedocumental.services.ai_revision import _llamar_openai
+        adm = dict(ADMISION, cups=['891509 - NEUROCONDUCCION (cant. 16)', '930860 - ELECTROMIOGRAFIA (cant. 4)'])
+        revision = {"nombre_documento": ADMISION['paciente'], "paciente_coincide": "SI",
+                    "procedimientos_coinciden": "SI", "firma_paciente": "NO_APLICA", "tipo": "OK",
+                    "descripcion": "Documento correcto", "cantidades_documento": "891509:10; 930860:4"}
+        client = mock.MagicMock()
+        client.chat.completions.create.return_value = mock.MagicMock(
+            choices=[mock.MagicMock(message=mock.MagicMock(content=json.dumps(revision)))],
+            usage=mock.MagicMock(prompt_tokens=1000, completion_tokens=50))
+        with override_settings(OPENAI_API_KEY='x'), mock.patch('openai.OpenAI', return_value=client):
+            r = _llamar_openai(self.TEXTO, [], 'AUTORIZACION', adm)
+        self.assertEqual(r['tipo'], 'OK')
+        with override_settings(OPENAI_API_KEY='x'), mock.patch('openai.OpenAI', return_value=client):
+            r = _llamar_openai(self.TEXTO, [], 'AUTORIZACION',
+                               dict(adm, cups=['891509 - NEUROCONDUCCION (cant. 18)', '930860 - EMG (cant. 4)']))
+        self.assertEqual(r['tipo'], 'AUTORIZACION')
+
+
 class CupsDeZeusTests(SimpleTestCase):
     def test_un_digito_distinto_es_el_de_zeus(self):
         from gedocumental.services.ai_revision import _cups_de_zeus

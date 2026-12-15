@@ -1426,6 +1426,22 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
             resultado.update(tipo="OK", descripcion="Documento correcto", ajuste_cantidad=True,
                              cantidades_documento='; '.join(f"{c}:{n}" for c, n in sumadas.items()))
 
+    # PDF digital con varias autorizaciones del mismo CUPS (caso 40964, Salud Total: 891509 x6 y x10 en dos órdenes de
+    # direccionamiento; Zeus 16): la IA toma una sola. Se leen del TEXTO número de orden, CUPS y cantidad de cada una
+    if ((tipo_documento or '').upper() == 'AUTORIZACION' and resultado["tipo"] != "OK" and (texto or '').strip()
+            and resultado.get("paciente_coincide") != "NO"
+            and (resultado.get("ajuste_cantidad_cups") or _solo_motivo_cantidad(resultado.get("descripcion")))):
+        zeus = {}
+        for c, n in _cantidades_por_cups(datos_admision).items():
+            zeus[c.split('-')[0]] = zeus.get(c.split('-')[0], 0) + n
+        sumadas = _sumar_autorizaciones(_autorizaciones_en_texto(texto, zeus))
+        logger.info("AUTORIZACION: autorizaciones del texto %s (Zeus %s)", sumadas, zeus)
+        if zeus and all(sumadas.get(c, 0) >= n for c, n in zeus.items()):
+            logger.info("AUTORIZACION: las autorizaciones del texto suman lo de Zeus, se descarta '%s'",
+                        resultado.get("descripcion"))
+            resultado.update(tipo="OK", descripcion="Documento correcto", ajuste_cantidad=True,
+                             cantidades_documento='; '.join(f"{c}:{n}" for c, n in sumadas.items()))
+
     # La autorización trae MÁS cantidad que la admisión y la ORDEN pide lo mismo que la admisión: el error es de
     # la autorización y la admisión está bien (caso 36734: autorización 883101 x2, orden y admisión x1)
     if ((tipo_documento or '').upper() == 'AUTORIZACION' and resultado["tipo"] != "OK"
@@ -3410,6 +3426,28 @@ def _cups_de_zeus(cups: str, zeus) -> str:
         return cups
     parecidos = [z for z in zeus if len(z) == len(cups) and sum(a != b for a, b in zip(z, cups)) == 1]
     return parecidos[0] if len(parecidos) == 1 else cups
+
+
+_ENCABEZADO_AUTORIZACION = re.compile(
+    r'(?i)(?:orden\s+de\s+direccionamiento|n[uú]mero\s+de\s+(?:orden|autorizaci[oó]n))\s*:?\s*([\d][\d-]{5,})')
+
+
+def _autorizaciones_en_texto(texto: str, zeus: dict) -> list:
+    """
+    [(segmento, número, cups, cantidad)] de las filas "CUPS CANT NOMBRE" del texto de un PDF digital
+    ('8915090000 6 NEUROCONDUCCION'), separadas por el encabezado de cada autorización (número de orden de
+    direccionamiento / autorización). Solo los CUPS de la admisión (zeus: {cups base: cantidad}).
+    """
+    texto = texto or ''
+    cortes = list(_ENCABEZADO_AUTORIZACION.finditer(texto))
+    segmentos = ([(m.group(1), texto[m.start():(cortes[i + 1].start() if i + 1 < len(cortes) else len(texto))])
+                  for i, m in enumerate(cortes)] if cortes else [('', texto)])
+    filas = []
+    for n, (numero, segmento) in enumerate(segmentos, 1):
+        for m in re.finditer(r'(?<![\d-])(\d{6})\d{0,4}(?:-\d{1,2})?\s+(\d{1,3})(?!\d)[ \t]+[A-ZÁÉÍÓÚÑ(]', segmento):
+            if m.group(1) in zeus:
+                filas.append((n, numero, m.group(1), int(m.group(2))))
+    return filas
 
 
 def _sumar_autorizaciones(filas: list) -> dict:
