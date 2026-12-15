@@ -92,15 +92,53 @@ def invalidar_cache_auditoria():
         cache.set(_CACHE_AUD_VERSION, 2, None)
 
 
+# Pasados CACHE_AUDITORIA_SEG se sigue respondiendo con lo guardado y se recalcula por detrás (nadie espera); pasado
+# CACHE_AUDITORIA_MAX_SEG (o tras invalidar) se recalcula en la consulta
+CACHE_AUDITORIA_MAX_SEG = 6 * 3600
+
+
+def _guardar_memo(clave, fn, args):
+    valor = fn(*args)
+    cache.set(clave, (time.time(), valor), CACHE_AUDITORIA_MAX_SEG)
+    return valor
+
+
+def _refrescar_memo(clave, fn, args):
+    try:
+        _guardar_memo(clave, fn, args)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception('No se pudo refrescar la caché %s', clave)
+    finally:
+        cache.delete(f"{clave}:refrescando")
+        connections.close_all()
+
+
 def _memo(nombre: str, fn, *args):
     """fn(*args) guardado en caché (la caché devuelve una copia: el llamador la puede modificar)."""
     version = cache.get_or_set(_CACHE_AUD_VERSION, 1, None)
     clave = f"aud:{version}:{nombre}:{hashlib.md5(repr(args).encode()).hexdigest()}"
-    valor = cache.get(clave)
-    if valor is None:
-        valor = fn(*args)
-        cache.set(clave, valor, CACHE_AUDITORIA_SEG)
+    guardado = cache.get(clave)
+    if guardado is None:
+        return _guardar_memo(clave, fn, args)
+    hora, valor = guardado
+    if time.time() - hora > CACHE_AUDITORIA_SEG and cache.add(f"{clave}:refrescando", 1, 900):
+        threading.Thread(target=_refrescar_memo, args=(clave, fn, args), daemon=True).start()
     return valor
+
+
+def precalentar_auditoria(periodo: str | None = None):
+    """Calcula por detrás la auditoría del mes (por defecto el vencido) para dejar la caché lista."""
+    def correr():
+        try:
+            time.sleep(5)
+            construir(periodo or h.periodo_anterior())
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception('No se pudo precalentar la auditoría')
+        finally:
+            connections.close_all()
+    threading.Thread(target=correr, daemon=True).start()
 
 
 def _orden(conjunto) -> tuple:
@@ -1681,6 +1719,7 @@ def _leer_en_segundo_plano(periodo: str, estudios: set, electro: set | None = No
             pass
         invalidar_cache_auditoria()
         conns.close_all()
+        precalentar_auditoria(periodo)
 
 
 @api_view(['GET'])
