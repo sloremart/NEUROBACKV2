@@ -1068,13 +1068,44 @@ def exportar(request):
         ws['E4'] = f"ÁREA: {m.get('especialidad', '')}"
         ws['A5'] = f"MES DE SERVICIOS: {nombre_mes}"
         ws['D5'] = f"AÑO: {anio}"
-        n_filas = max(len(lineas), 1)
+        # Relación separada por tipo de examen (RX, RX columna total x3, TAC...): título y subtotal por grupo.
+        # Los médicos por horas van por fecha y hora de la cita (sin grupos)
+        orden_cat = {c: i for i, c in enumerate(h.CATEGORIAS)}
+        grupos = defaultdict(list)
+        for l in lineas:
+            grupos['' if por_horas else l.get('categoria', 'PROCEDIMIENTOS')].append(l)
+        con_grupos = len(grupos) > 1
+        filas_salida = []   # ('titulo', cat) | ('linea', l) | ('subtotal', cat, valor)
+        for cat in sorted(grupos, key=lambda c: orden_cat.get(c, 99)):
+            if con_grupos:
+                filas_salida.append(('titulo', cat))
+            filas_salida += [('linea', l) for l in grupos[cat]]
+            if con_grupos:
+                filas_salida.append(('subtotal', cat, sum(l['honorario'] for l in grupos[cat] if not l['por_horas'])))
+        n_filas = max(len(filas_salida), 1)
         if n_filas > 2:   # la plantilla trae 2 filas de datos (7 y 8) y el total en la 9
             ws.insert_rows(9, n_filas - 2)
         estilo = [ws.cell(row=7, column=c) for c in range(1, 8)]
         alto = ws.row_dimensions[7].height
-        for n, l in enumerate(lineas, start=1):
-            r = 6 + n
+        negrita = copy(ws['A6'].font)
+        n = 0
+        for i, fila_s in enumerate(filas_salida, start=1):
+            r = 6 + i
+            if fila_s[0] != 'linea':
+                for c in range(1, 8):
+                    _copiar_estilo(estilo[c - 1], ws.cell(row=r, column=c))
+                if fila_s[0] == 'titulo':
+                    celda = ws.cell(row=r, column=1, value=fila_s[1])
+                    celda.font = negrita
+                else:
+                    ws.cell(row=r, column=5, value=f"Subtotal {fila_s[1]}").font = negrita
+                    celda = ws.cell(row=r, column=7, value=float(fila_s[2]))
+                    celda.number_format = '"$"#,##0'
+                    celda.font = negrita
+                ws.row_dimensions[r].height = min(alto or 15, 30)
+                continue
+            l = fila_s[1]
+            n += 1
             if l['tipo'] == 'CITA':
                 valor, examen = 'No se paga', f"CITA {l['descripcion']}".strip()
             else:

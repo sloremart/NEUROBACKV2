@@ -48,9 +48,11 @@ BOLSA_BLOQUEOS = {
     22: {'valor_mes': 6789478, 'porcentaje': 70, 'contrato': 'MRC'},
 }
 # Categorías del detalle del médico, en el orden en que se muestran
-CATEGORIAS = ('CONSULTAS', 'RADIOGRAFÍA (RX)', 'TOMOGRAFÍA (TAC)', 'RESONANCIA', 'ECOGRAFÍA', 'DOPPLER',
+CATEGORIAS = ('CONSULTAS', 'RADIOGRAFÍA (RX)', 'RX COLUMNA TOTAL (x3)', 'TOMOGRAFÍA (TAC)', 'RESONANCIA', 'ECOGRAFÍA', 'DOPPLER',
               'MAMOGRAFÍA', 'PET-CT', 'OTRAS IMÁGENES', 'PROCEDIMIENTOS', 'BLOQUEOS', 'ESTUDIOS DEL SUEÑO')
 CUPS_SUENO = ('891703', '891704')
+# RX de columna total y dinámica: se pagan x3 (la tarifa ya es 3 × la del RX) y van en su propio grupo
+CUPS_RX_X3 = ('871060', '871070')
 # CUPS de imágenes (RX 87, TAC 879, ecografía 881, doppler 882, resonancia 883, PET 9214): los que lee el
 # radiólogo en Lumier
 PREFIJOS_IMAGEN = ('87', '88', '9214')
@@ -126,7 +128,7 @@ def excluido_medico(cod_servicio, cod_medico) -> bool:
 # nuclear). Un examen de imágenes a nombre de otra especialidad (ej. RX a un fisiatra) es un error de la admisión
 # en SIESA y no se le cuenta a ese médico (regla 2026-11-30)
 ESPECIALIDADES_IMAGEN = r'RADIOLOG|IMAGENES|GINECOLOG|NUCLEAR'
-CATEGORIAS_IMAGEN = ('RADIOGRAFÍA (RX)', 'TOMOGRAFÍA (TAC)', 'RESONANCIA', 'ECOGRAFÍA', 'DOPPLER', 'MAMOGRAFÍA',
+CATEGORIAS_IMAGEN = ('RADIOGRAFÍA (RX)', 'RX COLUMNA TOTAL (x3)', 'TOMOGRAFÍA (TAC)', 'RESONANCIA', 'ECOGRAFÍA', 'DOPPLER', 'MAMOGRAFÍA',
                      'PET-CT', 'OTRAS IMÁGENES')
 
 
@@ -214,6 +216,8 @@ def _categoria_cups(cod_servicio) -> str:
         return 'ECOGRAFÍA'
     if b.startswith('8768'):
         return 'MAMOGRAFÍA'
+    if b in CUPS_RX_X3:
+        return 'RX COLUMNA TOTAL (x3)'
     if b.startswith('87'):
         return 'RADIOGRAFÍA (RX)'
     if b.startswith('88'):
