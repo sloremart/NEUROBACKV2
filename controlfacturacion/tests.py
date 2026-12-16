@@ -663,3 +663,45 @@ class MedicoNoEsPacienteTests(SimpleTestCase):
         self.assertEqual(mres.medicos_en_texto(texto, medicos, 'WILSON CASTRO JAIME'), {45})
         # Si el médico firma con una palabra que no es del paciente, sí cuenta
         self.assertEqual(mres.medicos_en_texto('Dr. WILSON GUZMAN CASTRO', medicos, 'WILSON CASTRO JAIME'), {70})
+
+
+class MesDeLecturaTests(SimpleTestCase):
+    """Regla 2026-12-16: atendido en noviembre, admisionado y leído en diciembre -> se paga en diciembre."""
+
+    def _correr(self, lineas, carga, pagadas=(), cierres=()):
+        from datetime import datetime
+        from unittest import mock
+        from types import SimpleNamespace
+        from controlfacturacion import views_auditoria as v
+
+        class QS(list):
+            def filter(self, **k): return self
+            def values(self, *a): return self
+            def annotate(self, **k): return self
+            def values_list(self, *a, **k): return QS(self[:]) if a != ('periodo', 'cod_medico') else QS(cierres)
+        archivos = QS([(e, datetime.fromisoformat(f)) for e, f in carga.items()])
+        decisiones = QS([SimpleNamespace(sis_deta_id=s, periodo=p, cod_medico=1, usuario=u) for s, p, u in pagadas])
+        with mock.patch('gedocumental.models.ArchivoFacturacion.objects', archivos), \
+                mock.patch.object(v.AuditoriaCierre, 'objects', QS(cierres)), \
+                mock.patch.object(v.AuditoriaLinea, 'objects', decisiones):
+            return v._por_mes_de_lectura(lineas)
+
+    def _l(self, sid, estudio, fecha, siesa):
+        from datetime import date
+        return {'sis_deta_id': sid, 'estudio': estudio, 'fecha': date.fromisoformat(fecha),
+                'fecha_siesa': date.fromisoformat(siesa) if siesa else None}
+
+    def test_reglas(self):
+        from datetime import date
+        lineas = [self._l(1, 10, '2026-11-25', '2026-12-07'),    # leído en diciembre -> diciembre
+                  self._l(2, 20, '2026-11-25', '2026-12-07'),    # resultado cargado en noviembre -> noviembre
+                  self._l(3, 30, '2026-11-25', '2026-12-07'),    # sin resultado -> noviembre
+                  self._l(4, 40, '2026-11-25', '2026-12-07'),    # ya pagado en la nómina de noviembre -> noviembre
+                  self._l(5, 50, '2026-11-25', None)]
+        r = {l['sis_deta_id']: l for l in self._correr(
+            lineas, {10: '2026-12-09 10:00', 20: '2026-11-28 10:00', 40: '2026-12-09 10:00'},
+            pagadas=[(4, '2026-11', 'registrar_pagos')])}
+        self.assertEqual(r[1]['fecha'], date(2026, 12, 7))
+        self.assertEqual(r[1]['fecha_atencion'], date(2026, 11, 25))
+        for sid in (2, 3, 4, 5):
+            self.assertEqual(r[sid]['fecha'], date(2026, 11, 25), sid)

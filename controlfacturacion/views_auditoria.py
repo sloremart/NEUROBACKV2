@@ -202,7 +202,9 @@ def _lineas_zeus_sin_cache(periodo: str) -> list[dict]:
                                      THEN a.fecha ELSE CAST(sd.fecha_servicio AS DATE) END AS fecha_real) r
             WHERE sd.fecha_servicio >= DATEADD(month, -8, CAST(%s AS DATE))
               AND sd.fecha_servicio < DATEADD(month, 4, CAST(%s AS DATE))
-              AND r.fecha_real >= %s AND r.fecha_real < %s
+              -- Del mes por la atención o por la admisión en SIESA (ver _por_mes_de_lectura)
+              AND ((r.fecha_real >= %s AND r.fecha_real < %s)
+                   OR (sd.fecha_servicio >= %s AND sd.fecha_servicio < %s))
               AND sd.TipoItem = 'Procedimiento'
               AND ISNULL(sd.ItemRevertido, 0) = 0
               AND ISNULL(sm.estado, '') <> 'N'
@@ -214,7 +216,8 @@ def _lineas_zeus_sin_cache(periodo: str) -> list[dict]:
               AND NOT (LEFT(LTRIM(sd.cod_servicio), 4) IN ('8902', '8903')
                        AND NOT EXISTS (SELECT 1 FROM hcingres hc WHERE hc.con_estudio = sd.estudio))
             """,
-            [DIAS_FECHA_ATENCION, inicio.isoformat(), fin.isoformat(), inicio.isoformat(), fin.isoformat()],
+            [DIAS_FECHA_ATENCION, inicio.isoformat(), fin.isoformat(), inicio.isoformat(), fin.isoformat(),
+             inicio.isoformat(), fin.isoformat()],
         )
         filas = cur.fetchall()
     lineas = []
@@ -232,6 +235,49 @@ def _lineas_zeus_sin_cache(periodo: str) -> list[dict]:
             'contrato': _reparar_texto(contrato or ''), 'factura': factura or '',
             'fecha_siesa': fecha_siesa if fecha_siesa != fecha else None,
         })
+    lineas = _por_mes_de_lectura(lineas)
+    return [l for l in lineas if inicio <= l['fecha'] < fin]
+
+
+def _mes(fecha) -> str:
+    return f"{fecha:%Y-%m}"
+
+
+def _por_mes_de_lectura(lineas: list[dict]) -> list[dict]:
+    """
+    Atendido en un mes (cita / HC) pero admisionado en SIESA en un mes posterior, y con el RESULTADO cargado en GE en
+    ese mes posterior o después: el médico lo leyó en ese mes y se paga allá, no en el de la atención (regla
+    2026-12-16: estudios del sueño y EEG de noviembre admisionados y leídos en diciembre). Sin resultado, o con el
+    resultado cargado antes, se queda en el mes de la atención. Lo ya pagado en el mes de la atención (auditoría
+    cerrada o nómina registrada con registrar_pagos) no se mueve.
+    """
+    candidatas = [l for l in lineas if l['fecha_siesa'] and _mes(l['fecha_siesa']) > _mes(l['fecha'])]
+    if not candidatas:
+        return lineas
+    from django.db.models import Min
+    from gedocumental.models import ArchivoFacturacion
+    estudios = sorted({l['estudio'] for l in candidatas})
+    carga = {}
+    for i in range(0, len(estudios), 1000):
+        carga.update(dict(ArchivoFacturacion.objects.filter(Admision_id__in=estudios[i:i + 1000],
+                                                            Tipo__iexact='RESULTADO')
+                          .values('Admision_id').annotate(m=Min('FechaCreacionArchivo'))
+                          .values_list('Admision_id', 'm')))
+    ids = [l['sis_deta_id'] for l in candidatas]
+    cierres = set(AuditoriaCierre.objects.values_list('periodo', 'cod_medico'))
+    pagadas = {}
+    for i in range(0, len(ids), 1000):
+        for d in AuditoriaLinea.objects.filter(sis_deta_id__in=ids[i:i + 1000]):
+            if d.usuario == 'registrar_pagos' or (d.periodo, d.cod_medico) in cierres:
+                pagadas[d.sis_deta_id] = d.periodo
+    for l in candidatas:
+        cargado = carga.get(l['estudio'])
+        if not cargado or _mes(cargado) < _mes(l['fecha_siesa']):
+            continue
+        if pagadas.get(l['sis_deta_id']) == _mes(l['fecha']):
+            continue
+        l['fecha_atencion'], l['resultado_cargado'] = l['fecha'], cargado.date()
+        l['fecha'], l['fecha_siesa'] = l['fecha_siesa'], None
     return lineas
 
 
@@ -578,6 +624,9 @@ def construir(periodo: str) -> dict:
             alertas.append(f"Estudio del {l['fecha']:%d/%m/%Y} leído en el informe de Lumier de este mes: se paga aquí")
         if not l['factura'] and l['tipo'] != 'AGENDA':
             alertas.append('Sin factura en Zeus')
+        if l.get('fecha_atencion'):
+            alertas.append(f"Atendido el {l['fecha_atencion']:%d/%m/%Y}, admisionado en SIESA el {l['fecha']:%d/%m/%Y} "
+                           f"y resultado cargado el {l['resultado_cargado']:%d/%m/%Y}: se paga en este mes")
         if l.get('fecha_siesa'):
             alertas.append(f"Atendido el {l['fecha']:%d/%m/%Y}; en SIESA la fecha de servicio es "
                            f"{l['fecha_siesa']:%d/%m/%Y}")
