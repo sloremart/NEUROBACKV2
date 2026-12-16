@@ -705,3 +705,17 @@ class MesDeLecturaTests(SimpleTestCase):
         self.assertEqual(r[1]['fecha_atencion'], date(2026, 11, 25))
         for sid in (2, 3, 4, 5):
             self.assertEqual(r[sid]['fecha'], date(2026, 11, 25), sid)
+
+
+class RxComparativaInternaTests(SimpleTestCase):
+    def test_codigo_interno_se_cruza_con_lumier(self):
+        from datetime import date
+        from types import SimpleNamespace
+        self.assertTrue(h.es_imagen('1005927-3'))
+        self.assertEqual(h.cups_lumier('1005927-3'), '873412')
+        linea = {'sis_deta_id': 1, 'documento': '1006688792', 'cod_servicio': '1005927-3', 'fecha': date(2026, 10, 15),
+                 'cantidad': 1}
+        e = SimpleNamespace(pk=9, documento='1006688792', cups='873412', fecha=date(2026, 10, 15))
+        pareja, otro, sin = h.cruzar_lumier([linea], [e])
+        self.assertEqual(list(pareja), [1])
+        self.assertFalse(otro)

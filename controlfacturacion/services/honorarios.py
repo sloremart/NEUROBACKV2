@@ -111,8 +111,25 @@ def excluido(cod_servicio) -> bool:
     return cups_base(cod_servicio) in {norm_cups(c) for c in CUPS_EXCLUIDOS}
 
 
+# Códigos internos de Zeus para RX comparativas y su CUPS en Lumier / en la factura (caso 32088: 1005927-3 en Zeus,
+# 873412 en Lumier y en la factura FES26202)
+CUPS_INTERNOS_IMAGEN = {
+    '1005927-3': '873412',   # RX de cadera comparativa
+    '1005927-4': '873422',   # RX de rodillas comparativas posición vertical
+    '1005927-2': '873303',   # RX comparativa de pies con apoyo
+    '1005927': '873123',     # RX comparativas de extremidades superiores
+    '1005927-5': '873443',   # RX comparativas de extremidades inferiores
+}
+
+
+def cups_lumier(cod_servicio) -> str:
+    """CUPS base con el que el examen está en Lumier (los códigos internos de Zeus se traducen)."""
+    return CUPS_INTERNOS_IMAGEN.get(norm_cups(cod_servicio)) or cups_base(cod_servicio)
+
+
 def es_imagen(cod_servicio) -> bool:
-    return str(cups_base(cod_servicio)).startswith(PREFIJOS_IMAGEN)
+    return (str(cups_lumier(cod_servicio)).startswith(PREFIJOS_IMAGEN)
+            or cups_base(cod_servicio) == '1005927')   # cualquier RX comparativa interna
 
 
 def es_sueno(cod_servicio) -> bool:
@@ -471,7 +488,7 @@ PREFIJOS_IMAGEN_POR_CANTIDAD = ('87', '881')
 def es_imagen_por_cantidad(t, descripcion: str = '') -> bool:
     if es_doppler(t):
         return False
-    return cups_base(getattr(t, 'cups', '') or '').startswith(PREFIJOS_IMAGEN_POR_CANTIDAD) or 'ECOGRAF' in plano(
+    return cups_lumier(getattr(t, 'cups', '') or '').startswith(PREFIJOS_IMAGEN_POR_CANTIDAD) or 'ECOGRAF' in plano(
         f"{descripcion} {getattr(t, 'descripcion', '')}")
 
 
@@ -666,7 +683,7 @@ def cruzar_lumier(lineas_imagen: list[dict], estudios: list) -> tuple[dict, dict
     usados, pareja = set(), {}
     ordenadas = sorted(lineas_imagen, key=lambda l: l['fecha'] or date.min)
     for linea in ordenadas:
-        opciones = sorted((e for e in por_clave.get((linea['documento'], cups_base(linea['cod_servicio'])), [])
+        opciones = sorted((e for e in por_clave.get((linea['documento'], cups_lumier(linea['cod_servicio'])), [])
                            if e.pk not in usados and cerca(e, linea)),
                           key=lambda e: abs((e.fecha - linea['fecha']).days))
         cupo = max(int(linea.get('cantidad') or 1), 1)
