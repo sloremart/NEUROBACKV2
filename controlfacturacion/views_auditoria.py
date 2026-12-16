@@ -612,6 +612,7 @@ def construir(periodo: str) -> dict:
                     alertas.append(texto)
         # Imagen sin leer en Lumier: no se paga este mes, salvo que el auditor ya lo haya validado (hallazgo SZ)
         if l.get('sin_leer') and f"SZ:{sid}" not in resoluciones:
+            l['oculta'] = True   # no se muestra en el mes (sigue en Hallazgos Lumier como "No está en Lumier")
             calculado = Decimal(0)
             l['tarifa'] = 'Sin leer en Lumier: se paga en el mes cuyo informe de Lumier lo traiga'
         if sid in ya_pagado:
@@ -680,6 +681,8 @@ def construir(periodo: str) -> dict:
             x.update(decision='RESULTADO', automatico=True, validado_por='Automático',
                      nota=f"Agendado a {x['medico_pagado']}; el resultado lo firma {x['medico_resultado']}")
     estudios_servicio = {l['estudio'] for l in lineas if l['tipo'] == 'SERVICIO'}
+    # Imágenes sin leer en el Lumier del mes: aparecen en el mes cuyo informe las traiga (regla 2026-12-16)
+    lineas = [l for l in lineas if not l.get('oculta')]
     return {'lineas': lineas, 'medicos': medicos, 'hallazgos': hallazgos, 'lumier_cargado': lumier_cargado,
             'lumier_estudios': len(estudios), 'valor_hora': valor_hora, 'hallazgos_resultado': hallazgos_resultado,
             'resultados': {'admisiones': len(estudios_servicio),
@@ -812,7 +815,7 @@ def resumen(request):
     for x in datos['hallazgos']:
         if not x['decision']:
             # El hallazgo se avisa a los dos médicos implicados (el de Zeus y el de Lumier)
-            for cod in {x.get('cod_medico_lumier'), medico_de_linea.get(x['sis_deta_id'])}:
+            for cod in {x.get('cod_medico_lumier'), medico_de_linea.get(x['sis_deta_id'], x.get('cod_medico_zeus'))}:
                 if cod is not None:
                     hall_pend[cod] += 1
     filas = defaultdict(lambda: {'lineas': 0, 'honorario': Decimal(0), 'pendientes': 0, 'ok': 0, 'glosas': 0,
