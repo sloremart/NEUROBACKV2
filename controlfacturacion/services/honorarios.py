@@ -480,9 +480,9 @@ def es_doppler(t) -> bool:
     return 'DOPPLER' in plano(getattr(t, 'descripcion', ''))
 
 
-# Imágenes que se pagan por la cantidad facturada: RX y TAC (87...) y ecografía (881...); el doppler no (la cantidad
-# elige uni/bilateral). Resonancia y PET siguen por estudio
-PREFIJOS_IMAGEN_POR_CANTIDAD = ('87', '881')
+# Imágenes que se pagan por la cantidad facturada: RX y TAC (87...), ecografía (881...) y resonancia (883...); el doppler no (la cantidad
+# elige uni/bilateral). PET sigue por estudio
+PREFIJOS_IMAGEN_POR_CANTIDAD = ('87', '881', '883')
 
 
 def es_imagen_por_cantidad(t, descripcion: str = '') -> bool:

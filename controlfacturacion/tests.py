@@ -172,7 +172,7 @@ class ReglasNoviembreTests(SimpleTestCase):
         tac = _tarifa(cups='879111', valor=Decimal('20000'), descripcion='TOMOGRAFIA DE CRANEO')
         self.assertEqual(h.calcular_honorario(tac, 2, 0)[0], Decimal('40000'))
         rm = _tarifa(cups='883101', valor=Decimal('50000'), descripcion='RESONANCIA DE CEREBRO')
-        self.assertEqual(h.calcular_honorario(rm, 2, 0)[0], Decimal('50000'))
+        self.assertEqual(h.calcular_honorario(rm, 2, 0)[0], Decimal('100000'))
         dop = _tarifa(cups='882308', valor=Decimal('64437'), descripcion='ECOGRAFIA DOPPLER DE VASOS ARTERIALES')
         self.assertEqual(h.calcular_honorario(dop, 2, 0)[0], Decimal('64437'))
 
