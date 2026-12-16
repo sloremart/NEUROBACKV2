@@ -506,7 +506,7 @@ class BotFomagTranscripcion:
 
     def __init__(self):
         self.user = os.getenv("EPS_FOMAG_USER", "1121926977@fomag.com")
-        self.password = os.getenv("EPS_FOMAG_PASS", "Neuro2026***")
+        self.password = os.getenv("EPS_FOMAG_PASS", "Neuro2026****")
 
     async def radicar(self, *, documento: str, cups: str, pdf_bytes: bytes, pdf_nombre: str = "orden.pdf",
                       doc_tipo: str = "CC", cantidad: int = 1, fecha_orden: str = "",

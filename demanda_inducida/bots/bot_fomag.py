@@ -35,7 +35,7 @@ class BotFomag(BaseEPSBot):
     def __init__(self, default_headless: bool = True):
         super().__init__(default_headless=default_headless)
         self.user = os.getenv("EPS_FOMAG_USER", "1121926977@fomag.com")
-        self.password = os.getenv("EPS_FOMAG_PASS", "Neuro2026***")
+        self.password = os.getenv("EPS_FOMAG_PASS", "Neuro2026****")
         self.prestador_filtro = os.getenv("EPS_FOMAG_PRESTADOR_FILTRO", "NEUROELECTRODIAGNOSTICO")
 
     def obtener_descargas_dir(self, doc_num_clean: str, override_dir: str = None) -> str:
