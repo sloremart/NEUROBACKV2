@@ -3510,3 +3510,21 @@ class CupsDeZeusTests(SimpleTestCase):
         self.assertEqual(_cups_de_zeus('881203', {'952303': 2}), '881203')
         # Ambiguo (parecido a dos de la admisión): no se cambia
         self.assertEqual(_cups_de_zeus('952203', {'952303': 1, '952213': 1}), '952203')
+
+
+class OrdenVencidaTests(SimpleTestCase):
+    """Caso 42013 (FOMAG): la vigencia de la orden no se valida; lo que debe estar vigente es la autorización."""
+
+    def test_solo_vencida_se_descarta(self):
+        for desc in ("ORDEN VENCIDA MAYOR DE 3 MESES para varios procedimientos, incluyendo el de la admisión.",
+                     "Orden vencida.",
+                     "Orden médica vencida (fecha 2026-05-02).",
+                     "La orden tiene más de 3 meses de expedida; está vencida."):
+            self.assertEqual(evaluar_hallazgo('ORDEN', desc, ADMISION)[0], DESCARTADO, desc)
+
+    def test_con_otro_motivo_o_autorizacion_se_mantiene(self):
+        for desc in ("Incluye ECOCARDIOGRAMA, no esperado; orden vencida.",
+                     "Cantidad es 6, se esperaba 1; orden vencida.",
+                     "Paciente no corresponde: documento 'PEDRO PRUEBA'. Orden vencida."):
+            self.assertIsNone(evaluar_hallazgo('ORDEN', desc, ADMISION), desc)
+        self.assertIsNone(evaluar_hallazgo('AUTORIZACION', 'Autorización vencida', ADMISION))

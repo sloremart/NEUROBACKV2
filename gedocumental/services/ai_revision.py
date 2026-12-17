@@ -138,8 +138,9 @@ Tipos de observación (convenciones del informe SIESA de auditoría de facturas;
   legible; autorización vencida.
 - SOPORTES: ausencia de soportes en su totalidad o parte de ellos (historia clínica si aplica, autorización,
   orden médica, comprobante); incoherencia en soportes (no corresponde la información del paciente);
-  orden médica vencida; ausencia de firma en el comprobante de la atención (SOLO si el documento
-  cargado es tipo COMPROBANTE).
+  ausencia de firma en el comprobante de la atención (SOLO si el documento cargado es tipo COMPROBANTE).
+  La fecha o vigencia de la ORDEN médica NO se revisa: una orden de hace más de 3 meses no es error (lo que
+  debe estar vigente es la AUTORIZACION de la EPS).
 - REPORTE: incoherencia en el reporte (no corresponde al procedimiento realizado); ausencia del reporte;
   error en lateralidad (ej.: tomado en derecho y la orden pide izquierdo).
 - FARMACIA: ausencia de cargue o relación de insumos y/o medicamentos suministrados al paciente.
@@ -1264,6 +1265,13 @@ def _llamar_openai(texto: str, imagenes: list[str], tipo_documento: str, datos_a
         logger.info("%s: abdomen y pelvis van juntos, se descarta '%s'", tipo_documento, resultado.get("descripcion"))
         resultado.update(tipo="OK", descripcion="Documento correcto", procedimientos_coinciden="SI",
                          ajuste_abdomen_pelvis=True)
+
+    # Orden vencida: no es hallazgo, lo que debe estar vigente es la autorización (regla del usuario 2026-12-17,
+    # caso 42013: "ORDEN VENCIDA MAYOR DE 3 MESES para varios procedimientos")
+    if (tipo_documento or '').upper() == 'ORDEN' and resultado["tipo"] != "OK" \
+            and resultado.get("paciente_coincide") != "NO" and _solo_motivo_orden_vencida(resultado.get("descripcion")):
+        logger.info("ORDEN: solo está vencida, se descarta '%s'", resultado.get("descripcion"))
+        resultado.update(tipo="OK", descripcion="Documento correcto", ajuste_orden_vencida=True)
 
     # Contraste con un CUPS que no distingue simple de contrastado: NO es hallazgo (regla del usuario 2026-11-19).
     # El mismo CUPS se usa para simple y contrastado y la admisión puede irse sin observación de contrastada
@@ -3018,6 +3026,36 @@ def _modalidad_base(m: str) -> str:
 def _abdomen_y_pelvis(region_doc: str, region_adm: str) -> bool:
     """Abdomen y pelvis se toman y se informan juntos: un estudio de uno corresponde al CUPS del otro."""
     return {(region_doc or '').upper(), (region_adm or '').upper()} == {'ABDOMEN', 'PELVIS'}
+
+
+_VENCIDA = r'vencid|vigencia|caducad|mayor(?:es)?\s+(?:de|a)\s+\d+\s+mes|mas\s+de\s+\d+\s+mes|antiguedad'
+_MOTIVO_NO_VENCIDA = (r'contraste|nombre|paciente no|no corresponde|identificacion|documento de identidad|cantidad|'
+                      r'firma|legib|tachon|enmendad|lateralidad|derech|izquierd|bilateral|no incluye|no trae|'
+                      r'no aparece|no se encuentra|no coincide|falta|en lugar de|no esperad|adicional|diferente|'
+                      r'distint|\babdom|\bpelvi|torax|rodill|cerebr|autorizacion vencida')
+
+
+def _solo_motivo_orden_vencida(descripcion) -> bool:
+    """
+    True si el único motivo del hallazgo de la ORDEN es que está vencida (fecha de más de N meses). La vigencia
+    de la orden no se valida: lo que debe estar vigente es la autorización (regla del usuario 2026-12-17).
+    Cada frase debe hablar del vencimiento y de nada más ("ORDEN VENCIDA MAYOR DE 3 MESES para varios
+    procedimientos, incluyendo el de la admisión"); con otro motivo (contraste, cantidad, nombre...) se mantiene.
+    """
+    import re
+    d = _plano(descripcion).strip()
+    if not d or ' | ' in d or not re.search(_VENCIDA, d):
+        return False
+    for frase in re.split(r'[;.]\s+|[;.]$|;', d):
+        frase = frase.strip(' .,')
+        if not frase:
+            continue
+        if not re.search(_VENCIDA, frase) and not re.match(
+                r'^(?:la\s+)?(?:orden|fecha)[^,]*$|^(?:documento\s+)?correct[oa]$', frase):
+            return False
+        if re.search(_MOTIVO_NO_VENCIDA, re.sub(_AFIRMACIONES, ' ', frase)):
+            return False
+    return True
 
 
 def _solo_motivo_abdomen_pelvis(descripcion) -> bool:
