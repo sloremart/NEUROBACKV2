@@ -25,7 +25,7 @@ services:
       # external) para que, si la ruta no existe, el contenedor arranque igual (Gestión Humana solo avisa
       # "sin datos"). Ruta real: docker volume inspect $(docker volume ls -q | grep intranet_data$) -f '{{.Mountpoint}}'
       # y, si es otra, INTRANET_DATA_PATH=<ruta> en el .env.
-      - ${INTRANET_DATA_PATH:-/var/lib/docker/volumes/intranet_intranet_data/_data}:/intranet_data:ro
+      - ${INTRANET_DATA_PATH:-/var/lib/docker/volumes/intranetneurodx_v2_intranet_data/_data}:/intranet_data:ro
 
   rpa_bots_api:
     build: ./RPA_BOTS_HUB
