@@ -28,8 +28,7 @@ from gedocumental.services.ai_revision import _reparar_texto
 
 from .models import AuditoriaCita
 
-CARGOS_PERMITIDOS = {'administrativo', 'administrativogerencia', 'sistemas', 'gerenciacm',
-                     'cuentasmedicas', 'lidercuentasmedicas'}
+# Abierta a cualquier cargo con sesión iniciada (pedido 2026-12-18, mientras se organizan los roles).
 
 SEGUIMIENTOS = [('SIN_AUDITAR', 'Sin auditar'), ('EN_GESTION', 'En gestión'), ('AUDITADA', 'Auditada')]
 RESULTADOS = [('CONFIRMADA', 'Confirmada'), ('REPROGRAMADA', 'Reprogramada'), ('CANCELADA', 'Cancelada'),
@@ -111,12 +110,7 @@ class PuedeAuditarCitas(BasePermission):
 
     def has_permission(self, request, view):
         u = request.user
-        if not (u and u.is_authenticated):
-            return False
-        if u.is_superuser:
-            return True
-        cargos = {c.strip().lower() for c in str(getattr(u, 'cargo', '') or '').split(',')}
-        return bool(cargos & CARGOS_PERMITIDOS)
+        return bool(u and u.is_authenticated)
 
 
 def _usuario(request):
