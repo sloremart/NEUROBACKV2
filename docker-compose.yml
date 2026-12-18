@@ -20,6 +20,12 @@ services:
       - /media/disco1/examenes:/media/disco1/examenes
       - /media/disco1/:/neuro
       - /mnt/prueba:/mnt/prueba:rw
+      # Datos de la Intranet (capacitaciones) en SOLO LECTURA → settings.INTRANET_DATA_DIR.
+      # Es la carpeta del volumen intranet_data del contenedor intranet-container. Bind mount (no volumen
+      # external) para que, si la ruta no existe, el contenedor arranque igual (Gestión Humana solo avisa
+      # "sin datos"). Ruta real: docker volume inspect $(docker volume ls -q | grep intranet_data$) -f '{{.Mountpoint}}'
+      # y, si es otra, INTRANET_DATA_PATH=<ruta> en el .env.
+      - ${INTRANET_DATA_PATH:-/var/lib/docker/volumes/intranet_intranet_data/_data}:/intranet_data:ro
 
   rpa_bots_api:
     build: ./RPA_BOTS_HUB

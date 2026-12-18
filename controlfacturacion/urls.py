@@ -11,8 +11,14 @@ from .views_gestion import (
 )
 
 from . import views_auditoria as aud
+from . import views_auditoria_citas as audc
 
 urlpatterns = [
+    # Auditoría diaria de citas por agenda
+    path('auditoria-citas/medicos/',     audc.MedicosAgendaView.as_view(),   name='audc-medicos'),
+    path('auditoria-citas/agenda/',      audc.AgendaMedicoView.as_view(),    name='audc-agenda'),
+    path('auditoria-citas/guardar/',     audc.GuardarAuditoriaView.as_view(), name='audc-guardar'),
+    path('auditoria-citas/indicadores/', audc.IndicadoresView.as_view(),     name='audc-indicadores'),
     # Auditoría de honorarios médicos
     path('auditoria/resumen/',                 aud.resumen,           name='aud-resumen'),
     path('auditoria/medico/<int:cod_medico>/', aud.detalle_medico,    name='aud-medico'),

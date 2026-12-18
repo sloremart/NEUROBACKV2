@@ -167,7 +167,24 @@ DATABASES = {
             'extra_params': 'TrustServerCertificate=yes',
         },
     },
+    # Nomina_Neuro (Zeus Nómina): contratos laborales. Solo consultas (ApplicationIntent=ReadOnly).
+    'nomina': {
+        'ENGINE': 'mssql',
+        'NAME': 'Nomina_Neuro',
+        'HOST': '192.168.1.207',
+        'PORT': '1433',
+        'USER': 'sa',
+        'PASSWORD': 'Neuro*2026',
+        'OPTIONS': {
+            'driver': 'ODBC Driver 18 for SQL Server',
+            'extra_params': 'TrustServerCertificate=yes;ApplicationIntent=ReadOnly',
+        },
+    },
 }
+
+# Datos de la Intranet NeuroDX (capacitaciones). Es el volumen Docker de la intranet montado en
+# solo lectura; la intranet guarda todo en archivos JSON (no tiene base SQL).
+INTRANET_DATA_DIR = os.environ.get('INTRANET_DATA_DIR', '/intranet_data')
 
 # Password validation
 # https://docs.djangoproject.com/en/4.2/ref/settings/#auth-password-validators

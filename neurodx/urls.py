@@ -131,6 +131,7 @@ urlpatterns = [
     path('api/v2/dashboard/',           include('dashboard.urls')),
     path('api/v2/estudios-sueno/',      include('estudiossueno.urls')),
     path('api/v2/gestion-facturacion/', include('controlfacturacion.urls')),
+    path('api/v2/gestion-humana/',      include('gestionhumana.urls')),
     # ── Endpoints legacy (sin prefijo gedocumental/) ─────────────────────────
     path('api/v2/descargar/<int:id_archivo>/',        downloadFile,                            name='v2-descargar-legacy'),
     path('api/v2/agregar_observacion_sin_archivo/',   AgregarObservacionSinArchivoView.as_view(), name='v2-obs-sin-archivo'),

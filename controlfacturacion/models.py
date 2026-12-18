@@ -306,3 +306,36 @@ class CantidadResultado(models.Model):
 
     class Meta:
         db_table = 'auditoria_cantidad_resultado'
+
+
+class AuditoriaCita(models.Model):
+    """
+    Auditoría diaria de la agenda: seguimiento de una cita de Zeus (citas.id) por el usuario logueado en GE.
+    Guarda una foto de la cita para los indicadores sin volver a consultar Zeus.
+    Seguimiento → resultado → motivo (lista condicionada al resultado; ver views_auditoria_citas.MOTIVOS).
+    """
+    SEGUIMIENTOS = [('SIN_AUDITAR', 'Sin auditar'), ('EN_GESTION', 'En gestión'), ('AUDITADA', 'Auditada')]
+    RESULTADOS = [('', 'Sin resultado'), ('CONFIRMADA', 'Confirmada'), ('REPROGRAMADA', 'Reprogramada'),
+                  ('CANCELADA', 'Cancelada'), ('PENDIENTE', 'Pendiente de gestión')]
+
+    cita_id        = models.IntegerField(unique=True)
+    fecha_cita     = models.DateField(db_index=True)
+    cod_medico     = models.IntegerField(db_index=True)
+    medico         = models.CharField(max_length=150, blank=True, default='')
+    paciente       = models.CharField(max_length=200, blank=True, default='')
+    documento      = models.CharField(max_length=30, blank=True, default='')
+    entidad        = models.CharField(max_length=150, blank=True, default='')
+    servicio       = models.CharField(max_length=150, blank=True, default='')
+    estado_cita    = models.CharField(max_length=10, blank=True, default='')
+    seguimiento    = models.CharField(max_length=12, choices=SEGUIMIENTOS, default='SIN_AUDITAR', db_index=True)
+    resultado      = models.CharField(max_length=12, choices=RESULTADOS, blank=True, default='')
+    motivo         = models.CharField(max_length=40, blank=True, default='')
+    observacion    = models.TextField(blank=True, default='')
+    # Usuario logueado: quien la auditó primero y quien la modificó por última vez
+    usuario_creo   = models.CharField(max_length=150, blank=True, default='')
+    usuario        = models.CharField(max_length=150, blank=True, default='')
+    fecha_creo     = models.DateTimeField(auto_now_add=True)
+    fecha          = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'auditoria_cita'
