@@ -3528,3 +3528,25 @@ class OrdenVencidaTests(SimpleTestCase):
                      "Paciente no corresponde: documento 'PEDRO PRUEBA'. Orden vencida."):
             self.assertIsNone(evaluar_hallazgo('ORDEN', desc, ADMISION), desc)
         self.assertIsNone(evaluar_hallazgo('AUTORIZACION', 'Autorización vencida', ADMISION))
+
+
+class ExoneradaSinNumeroAutorizacionTests(SimpleTestCase):
+    """Caso 41619: admisión exonerada por directriz; no se le exige el número de autorización en SIESA."""
+
+    def _estados(self, exoneradas):
+        from datetime import datetime
+        from gedocumental.services import validacion_paciente as vp
+        cursor = mock.MagicMock()
+        cursor.fetchall.return_value = [(41619, 57, datetime.now(), 'A', 0, 0), (41620, 57, datetime.now(), 'A', 0, 0)]
+        conexion = mock.MagicMock()
+        conexion.cursor.return_value.__enter__.return_value = cursor
+        with mock.patch.object(vp, 'connections', {'zeussalud': conexion}), \
+                mock.patch.object(vp, 'contratos_con_autorizacion', return_value={57}), \
+                mock.patch.object(vp, '_exoneradas', return_value=exoneradas):
+            return vp.estado_autorizacion([41619, 41620])
+
+    def test_exonerada_no_aplica(self):
+        self.assertEqual(self._estados({41619}), {41619: 'NO_APLICA', 41620: 'SIN'})
+
+    def test_sin_exoneracion_se_exige(self):
+        self.assertEqual(self._estados(set()), {41619: 'SIN', 41620: 'SIN'})

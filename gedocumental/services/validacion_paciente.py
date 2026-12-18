@@ -151,6 +151,7 @@ def estado_autorizacion(consecutivos) -> dict:
     ids = [int(c) for c in consecutivos]
     estados = {}
     limite = datetime.now() - timedelta(days=DIAS_ADMISION_AUTORIZACION)
+    exoneradas = _exoneradas(ids)
     with connections['zeussalud'].cursor() as cursor:
         requieren = contratos_con_autorizacion(cursor)
         for i in range(0, len(ids), 500):
@@ -163,11 +164,20 @@ def estado_autorizacion(consecutivos) -> dict:
                 bloque)
             for estudio, contrato, fecha_ing, estado, tiene, solo_sedacion in cursor.fetchall():
                 if (contrato not in requieren or not fecha_ing or fecha_ing < limite or solo_sedacion
-                        or (estado or '').strip().upper() == ESTADO_ANULADA):
+                        or (estado or '').strip().upper() == ESTADO_ANULADA or int(estudio) in exoneradas):
                     estados[int(estudio)] = 'NO_APLICA'
                 else:
                     estados[int(estudio)] = 'CON' if tiene else 'SIN'
     return estados
+
+
+def _exoneradas(ids) -> set:
+    """
+    Admisiones exoneradas por directriz (exonerar_documentos): tampoco se les exige el número de autorización en
+    SIESA (caso 41619, EEG de Colmédica Línea Esmeralda sin autorización, usuario 2026-12-18).
+    """
+    from gedocumental.services.documentos_requeridos import admisiones_sin_documentos
+    return admisiones_sin_documentos(ids)
 
 
 def contratos_con_autorizacion(cursor) -> set:
@@ -202,6 +212,7 @@ def validar_datos_pacientes_bulk(consecutivos) -> dict:
     """{consecutivo: resultado} para varias admisiones (consultas por bloques de 500)."""
     ids = [int(c) for c in consecutivos]
     resultados = {}
+    exoneradas = _exoneradas(ids)
     try:
         with connections['zeussalud'].cursor() as cursor:
             requieren = contratos_con_autorizacion(cursor)
@@ -220,7 +231,8 @@ def validar_datos_pacientes_bulk(consecutivos) -> dict:
                         resultados[int(fila[0])] = {"completo": True, "faltantes": [], "anulada": True,
                                                     "motivo_anulacion": motivo or ''}
                     else:
-                        resultados[int(fila[0])] = _evaluar(fila[1:-2], requieren)
+                        resultados[int(fila[0])] = _evaluar(
+                            fila[1:-2], frozenset() if int(fila[0]) in exoneradas else requieren)
     except Exception as exc:
         logger.warning("No se pudo validar datos de pacientes: %s", exc)
     return resultados

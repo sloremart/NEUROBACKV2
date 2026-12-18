@@ -430,8 +430,8 @@ class Command(BaseCommand):
             NotaResolucion='El número de autorización ya está diligenciado en SIESA.')
         cerrados += abiertos.filter(AdmisionId__in=[a for a, e in estados.items() if e == 'NO_APLICA']).update(
             Resuelta=True, Resolucion='DESCARTADO', FechaResolucion=ahora,
-            NotaResolucion='No aplica: contrato sin número de autorización (MRC, particular...), admisión antigua o '
-                          'solo de anestesiología / sedación.')
+            NotaResolucion='No aplica: contrato sin número de autorización (MRC, particular...), admisión antigua, '
+                          'exonerada por directriz o solo de anestesiología / sedación.')
         ya = set(abiertos.values_list('AdmisionId', flat=True))
         nuevos = [RevisionIA(
             IdArchivo=None, AdmisionId=adm, TipoDocumento='AUTORIZACION',
