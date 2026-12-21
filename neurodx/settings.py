@@ -61,6 +61,7 @@ INSTALLED_APPS = [
    'evaluaciondesempeno',
   'debug_toolbar',
   'estudiossueno',
+    'gestionhumana',
 
 
 ]
