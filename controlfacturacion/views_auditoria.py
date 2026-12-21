@@ -561,9 +561,10 @@ def construir(periodo: str) -> dict:
             alertas.append('Sin médico en Zeus')
             tarifa, calculado, l['tarifa'] = None, Decimal(0), ''
         elif h.en_bolsa_bloqueos(l['cod_medico'], l['cod_servicio'], l['contrato']) and h.honorario_bolsa_bloqueo(
-                l['cod_medico'], l['cantidad'], puntos_bloqueo.get(l['cod_medico'])):
-            # Bloqueo MRC pagado de la bolsa mensual del médico (Dr. Velasco)
-            calculado, l['tarifa'] = h.honorario_bolsa_bloqueo(l['cod_medico'], l['cantidad'],
+                l['cod_medico'], 1, puntos_bloqueo.get(l['cod_medico'])):
+            # Bloqueo MRC pagado de la bolsa mensual del médico (Dr. Velasco), por los puntos del bloqueo
+            l['cantidad_pago'] = h.puntos_de_bloqueo(l['cod_servicio'], l['descripcion'], l['cantidad'])
+            calculado, l['tarifa'] = h.honorario_bolsa_bloqueo(l['cod_medico'], l['cantidad_pago'],
                                                                puntos_bloqueo[l['cod_medico']])
             tarifa = True   # tiene tarifa (no es "sin tarifa")
         else:
@@ -579,17 +580,21 @@ def construir(periodo: str) -> dict:
                     # Sedación sola en su admisión: cuentan los procedimientos del paciente ese día
                     n_proc = len(por_paciente_dia.get((l['documento'], str(l['fecha'])[:10]), ()))
                 # Neuroconducción por extremidad (Dr. Chona): SIESA trae nervios, se paga por extremidad
-                l['cantidad_pago'] = h.cantidad_a_pagar(l['cod_medico'], l['cod_servicio'], l['cantidad'])
+                l['cantidad_pago'] = h.cantidad_a_pagar(l['cod_medico'], l['cod_servicio'], l['cantidad'],
+                                                        l['descripcion'])
                 calculado, alertas_c = h.calcular_honorario(tarifa, l['cantidad_pago'], l['valor_facturado'],
                                                             n_proc, l['descripcion'])
                 alertas += alertas_c
                 l['tarifa'] = _texto_tarifa(tarifa)
-                if l['cantidad_pago'] != float(l['cantidad'] or 1):
+                if l['cantidad_pago'] != float(l['cantidad'] or 1) and not h.es_bloqueo(l['cod_servicio']):
                     l['tarifa'] = (l['tarifa'].replace(' por unidad', '') + f" por extremidad ({int(l['cantidad'])} "
                                    f"nervios = {int(l['cantidad_pago'])} extremidad"
                                    f"{'es' if l['cantidad_pago'] != 1 else ''})")
             else:
                 calculado, l['tarifa'] = Decimal(0), ''
+        if h.es_bloqueo(l['cod_servicio']) and l.get('cantidad_pago', l['cantidad']) != float(l['cantidad'] or 1):
+            alertas.append(f"Admisionado con cantidad {float(l['cantidad'] or 1):g}; el bloqueo es de "
+                           f"{float(l['cantidad_pago']):g} puntos: se pagan los puntos")
         # Honorario que se paga por cantidad (unidad, punto, hora, nervio...): la cantidad cobrada en SIESA debe
         # estar soportada por la ORDEN y la AUTORIZACION de GE. Si se paga por estudio, la cantidad no cambia el pago
         l['soportes'] = None

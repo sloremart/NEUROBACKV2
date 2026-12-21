@@ -258,6 +258,17 @@ class CategoriaYBolsaTests(SimpleTestCase):
                   {'cod_servicio': '053105-10', 'contrato': 'SANITAS EVENTO CONTRIBUTIVO', 'cantidad': 50},
                   {'cod_servicio': '890274', 'contrato': 'SANITAS MRC CONTRIBUTIVO', 'cantidad': 1}]
         self.assertEqual(h.puntos_bolsa_clinica(lineas), {22: 298})
+        # Bloqueo de 10 puntos admisionado con cantidad 1: valen los puntos del CUPS / descripción (dic 2026)
+        self.assertEqual(h.puntos_de_bloqueo('053105', 'BLOQUEO DE UNIÓN MIONEURAL 10 PUNTOS', 1), 10)
+        self.assertEqual(h.puntos_de_bloqueo('053105-10', 'BLOQUEO DE UNION MIONEURAL', 1), 10)
+        self.assertEqual(h.puntos_de_bloqueo('053105-8', 'BLOQUEO DE UNIÓN MIONEURAL 8 PUNTOS', 8), 8)
+        self.assertEqual(h.puntos_de_bloqueo('053105-10', 'BLOQUEO 10 PUNTOS', 12), 12)
+        self.assertEqual(h.puntos_de_bloqueo('053105', 'BLOQUEO DE UNIÓN MIONEURAL', 1), 1)
+        self.assertEqual(h.cantidad_a_pagar(20, '053105', 1, 'BLOQUEO DE UNIÓN MIONEURAL 10 PUNTOS'), 10)
+        lineas = [{'cod_servicio': '053105-8', 'descripcion': 'BLOQUEO 8 PUNTOS', 'contrato': 'SANITAS MRC', 'cantidad': 8},
+                  {'cod_servicio': '053105', 'descripcion': 'BLOQUEO 10 PUNTOS', 'contrato': 'SANITAS MRC', 'cantidad': 1},
+                  {'cod_servicio': '053105', 'descripcion': 'BLOQUEO 10 PUNTOS', 'contrato': 'SANITAS MRC', 'cantidad': 1}]
+        self.assertEqual(h.puntos_bolsa_clinica(lineas), {22: 28})
 
     def test_excluidos_por_medico(self):
         from controlfacturacion.services import honorarios as h

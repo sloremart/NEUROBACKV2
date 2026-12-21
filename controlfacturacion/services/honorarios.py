@@ -248,6 +248,19 @@ def en_bolsa_bloqueos(cod_medico, cod_servicio, contrato) -> bool:
     return bool(bolsa) and es_bloqueo(cod_servicio) and bolsa.get('contrato', '') in plano(contrato)
 
 
+def puntos_de_bloqueo(cod_servicio, descripcion, cantidad) -> float:
+    """
+    Puntos de un bloqueo. Los trae el CUPS (053105-10) o la descripción ("... 10 PUNTOS"); admisiones registran
+    a veces cantidad 1 para un bloqueo de 10 puntos (dic 2026), y tomar la cantidad facturada subía el valor de la
+    bolsa MRC. Se toma el mayor entre los puntos del CUPS/descripción y la cantidad facturada.
+    """
+    cantidad = float(cantidad or 1)
+    if not es_bloqueo(cod_servicio):
+        return cantidad
+    m = re.search(r'(\d+)\s*PUNTOS?\b', plano(descripcion)) or re.search(r'-(\d+)$', str(cod_servicio or '').strip())
+    return max(cantidad, float(m.group(1))) if m else cantidad
+
+
 def puntos_bolsa_clinica(lineas) -> dict:
     """
     {cod_medico con bolsa: puntos de bloqueo del mes de TODA la clínica en el contrato de su bolsa}. El valor del
@@ -256,7 +269,7 @@ def puntos_bolsa_clinica(lineas) -> dict:
     puntos = {}
     for cod, bolsa in BOLSA_BLOQUEOS.items():
         contrato = bolsa.get('contrato', '')
-        puntos[cod] = sum(float(l.get('cantidad') or 0) for l in lineas
+        puntos[cod] = sum(puntos_de_bloqueo(l['cod_servicio'], l.get('descripcion', ''), l.get('cantidad')) for l in lineas
                           if es_bloqueo(l['cod_servicio']) and contrato in plano(l.get('contrato', '')))
     return puntos
 
@@ -560,10 +573,12 @@ NEURO_POR_EXTREMIDAD = {19}
 NERVIOS_POR_EXTREMIDAD = 4
 
 
-def cantidad_a_pagar(cod_medico, cod_servicio, cantidad) -> float:
-    """Cantidad sobre la que se paga el honorario (la de SIESA, salvo la neuroconducción por extremidad)."""
+def cantidad_a_pagar(cod_medico, cod_servicio, cantidad, descripcion: str = '') -> float:
+    """Cantidad sobre la que se paga el honorario (la de SIESA, salvo neuroconducción por extremidad y puntos de bloqueo)."""
     import math
     cantidad = float(cantidad or 1)
+    if es_bloqueo(cod_servicio):
+        return puntos_de_bloqueo(cod_servicio, descripcion, cantidad)
     if cups_base(cod_servicio) == '891509' and cod_medico in NEURO_POR_EXTREMIDAD:
         return float(max(1, math.ceil(cantidad / NERVIOS_POR_EXTREMIDAD)))
     return cantidad
