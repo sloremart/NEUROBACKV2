@@ -21,7 +21,7 @@ Reglas 2026-11-25:
   - El detalle del médico se agrupa por categoría (RX, tomografía, resonancia, ecografía, doppler, PET-CT,
     consultas, bloqueos, estudios del sueño, procedimientos).
   - Dr. Mario Velasco (cod 22): sus bloqueos del contrato MRC se pagan de una bolsa: valor 1 = $6.789.478 /
-    puntos de bloqueo MRC del mes; honorario del paciente = valor 1 × puntos del paciente × 70 %. Sus bloqueos de
+    puntos de bloqueo MRC del mes DE TODA LA CLÍNICA (todos los médicos, también Ortega; regla 2026-12-21); honorario del paciente = valor 1 × puntos del paciente × 70 %. Sus bloqueos de
     otros contratos siguen con la tarifa normal. El Dr. Ortega NO tiene bolsa: bloqueos a $40.000 por punto.
   - Dr. Rafael Carrasquilla (cod 2): no se le cuentan los CUPS 890426 ni 890202.
 """
@@ -248,6 +248,19 @@ def en_bolsa_bloqueos(cod_medico, cod_servicio, contrato) -> bool:
     return bool(bolsa) and es_bloqueo(cod_servicio) and bolsa.get('contrato', '') in plano(contrato)
 
 
+def puntos_bolsa_clinica(lineas) -> dict:
+    """
+    {cod_medico con bolsa: puntos de bloqueo del mes de TODA la clínica en el contrato de su bolsa}. El valor del
+    punto se reparte entre todos los bloqueos MRC del mes, de cualquier médico (regla 2026-12-21).
+    """
+    puntos = {}
+    for cod, bolsa in BOLSA_BLOQUEOS.items():
+        contrato = bolsa.get('contrato', '')
+        puntos[cod] = sum(float(l.get('cantidad') or 0) for l in lineas
+                          if es_bloqueo(l['cod_servicio']) and contrato in plano(l.get('contrato', '')))
+    return puntos
+
+
 def honorario_bolsa_bloqueo(cod_medico, puntos_paciente, puntos_mes) -> tuple[Decimal, str] | None:
     """
     Bloqueo pagado de la bolsa del médico (BOLSA_BLOQUEOS): (honorario, texto de la tarifa), o None si el médico
@@ -259,7 +272,7 @@ def honorario_bolsa_bloqueo(cod_medico, puntos_paciente, puntos_mes) -> tuple[De
     valor_1 = Decimal(bolsa['valor_mes']) / Decimal(str(puntos_mes))
     honorario = _redondear(valor_1 * Decimal(str(puntos_paciente)) * Decimal(bolsa['porcentaje']) / 100)
     miles = lambda v: f"{int(_redondear(Decimal(v))):,}".replace(',', '.')
-    texto = (f"Bolsa {bolsa.get('contrato', '')} ${miles(bolsa['valor_mes'])} / {float(puntos_mes):g} puntos del mes = ${miles(valor_1)} "
+    texto = (f"Bolsa {bolsa.get('contrato', '')} ${miles(bolsa['valor_mes'])} / {float(puntos_mes):g} puntos de la clínica en el mes = ${miles(valor_1)} "
              f"por punto × {bolsa['porcentaje']} %")
     return honorario, texto
 

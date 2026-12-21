@@ -252,6 +252,12 @@ class CategoriaYBolsaTests(SimpleTestCase):
         self.assertFalse(h.en_bolsa_bloqueos(3, '053105-10', 'SANITAS MRC CONTRIBUTIVO'))
         # El Dr. Ortega (20) cobra sus bloqueos MRC a su tarifa por punto, no de la bolsa (corrección 2026-12-11)
         self.assertFalse(h.en_bolsa_bloqueos(20, '053105-10', 'SANITAS MRC CONTRIBUTIVO'))
+        # El divisor son los puntos MRC de TODA la clínica (Ortega incluido), no solo los del Dr. Velasco
+        lineas = [{'cod_servicio': '053105-8', 'contrato': 'SANITAS MRC CONTRIBUTIVO', 'cantidad': 8},     # Velasco
+                  {'cod_servicio': '053105-10', 'contrato': 'SANITAS MRC SUBSIDIADO', 'cantidad': 290},  # Ortega
+                  {'cod_servicio': '053105-10', 'contrato': 'SANITAS EVENTO CONTRIBUTIVO', 'cantidad': 50},
+                  {'cod_servicio': '890274', 'contrato': 'SANITAS MRC CONTRIBUTIVO', 'cantidad': 1}]
+        self.assertEqual(h.puntos_bolsa_clinica(lineas), {22: 298})
 
     def test_excluidos_por_medico(self):
         from controlfacturacion.services import honorarios as h

@@ -365,11 +365,8 @@ def construir(periodo: str) -> dict:
     # CUPS que no se le cuentan a un médico en particular (ej. 890426 / 890202 al Dr. Carrasquilla)
     lineas = [l for l in _lineas_zeus(periodo) if not h.excluido_medico(l['cod_servicio'], l['cod_medico_zeus'])]
     medicos = {m['codigo']: m for m in _memo('medicos', medicos_zeus)}
-    # Puntos de bloqueo MRC del mes de cada médico que cobra de una bolsa (Dr. Velasco, contrato MRC)
-    puntos_bloqueo = defaultdict(float)
-    for l in lineas:
-        if h.en_bolsa_bloqueos(l['cod_medico_zeus'], l['cod_servicio'], l['contrato']):
-            puntos_bloqueo[l['cod_medico_zeus']] += l['cantidad']
+    # Puntos de bloqueo MRC del mes de TODA la clínica (todos los médicos): divisor de la bolsa del Dr. Velasco
+    puntos_bloqueo = h.puntos_bolsa_clinica(lineas)
 
     # Procedimientos de cada admisión (para la sedación escalonada)
     por_estudio = defaultdict(set)
