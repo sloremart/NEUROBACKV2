@@ -971,6 +971,22 @@ def _copiar_estilo(origen, destino):
     destino.number_format, destino.alignment = origen.number_format, copy(origen.alignment)
 
 
+def _insertar_columna_cups(ws):
+    """Formato general: columna CUPS (E) antes de EXAMEN, para validar el código aparte del nombre del servicio."""
+    anchos = {c: ws.column_dimensions[c].width for c in 'EFGH'}
+    ws.unmerge_cells('C1:E3')
+    ws.insert_cols(5)
+    ws.merge_cells('C1:F3')
+    for c, sig in zip('EFGH', 'FGHI'):
+        ws.column_dimensions[sig].width = anchos[c]
+    ws.column_dimensions['E'].width = 12
+    for r in range(1, ws.max_row + 1):
+        _copiar_estilo(ws.cell(row=r, column=4 if r <= 3 else 6), ws.cell(row=r, column=5))
+    ws['E6'] = 'CUPS'
+    ws['H9'] = None   # la fórmula =SUM(G7:G8) de la plantilla quedaría sumando la CANT; el total se escribe aparte
+    ws.print_area = 'A1:H14'
+
+
 def _hora_24(hora, meridiano) -> str:
     """'06:30' + 'pm' -> '18:30' (Zeus guarda la hora de la cita en formato de 12 horas)."""
     m = re.match(r'\s*(\d{1,2}):(\d{2})', str(hora or ''))
@@ -1116,8 +1132,9 @@ def exportar(request):
     else:
         wb = openpyxl.load_workbook(os.path.join(PLANTILLAS, 'honorarios_general.xlsx'))
         ws = wb.active
+        _insertar_columna_cups(ws)
         ws['A4'] = f"PROFESIONAL: {m.get('nombre', '')}"
-        ws['E4'] = f"ÁREA: {m.get('especialidad', '')}"
+        ws['F4'] = f"ÁREA: {m.get('especialidad', '')}"
         ws['A5'] = f"MES DE SERVICIOS: {nombre_mes}"
         ws['D5'] = f"AÑO: {anio}"
         # Relación separada por tipo de examen (RX, RX columna total x3, TAC...): título y subtotal por grupo.
@@ -1137,21 +1154,21 @@ def exportar(request):
         n_filas = max(len(filas_salida), 1)
         if n_filas > 2:   # la plantilla trae 2 filas de datos (7 y 8) y el total en la 9
             ws.insert_rows(9, n_filas - 2)
-        estilo = [ws.cell(row=7, column=c) for c in range(1, 8)]
+        estilo = [ws.cell(row=7, column=c) for c in range(1, 9)]
         alto = ws.row_dimensions[7].height
         negrita = copy(ws['A6'].font)
         n = 0
         for i, fila_s in enumerate(filas_salida, start=1):
             r = 6 + i
             if fila_s[0] != 'linea':
-                for c in range(1, 8):
+                for c in range(1, 9):
                     _copiar_estilo(estilo[c - 1], ws.cell(row=r, column=c))
                 if fila_s[0] == 'titulo':
                     celda = ws.cell(row=r, column=1, value=fila_s[1])
                     celda.font = negrita
                 else:
-                    ws.cell(row=r, column=5, value=f"Subtotal {fila_s[1]}").font = negrita
-                    celda = ws.cell(row=r, column=7, value=float(fila_s[2]))
+                    ws.cell(row=r, column=6, value=f"Subtotal {fila_s[1]}").font = negrita
+                    celda = ws.cell(row=r, column=8, value=float(fila_s[2]))
                     celda.number_format = '"$"#,##0'
                     celda.font = negrita
                 ws.row_dimensions[r].height = min(alto or 15, 30)
@@ -1159,34 +1176,38 @@ def exportar(request):
             l = fila_s[1]
             n += 1
             if l['tipo'] == 'CITA':
-                valor, examen = 'No se paga', f"CITA {l['descripcion']}".strip()
+                valor, cups, examen = 'No se paga', '', f"CITA {l['descripcion']}".strip()
             else:
                 valor = 'Incluida en agenda' if l['por_horas'] else float(l['honorario'])
-                examen = f"{l['cod_servicio']} {l['descripcion']}"
-            fila = [l['documento'], n, l['fecha'], l['paciente'], examen, l.get('cantidad_pago', l['cantidad']), valor]
+                cups, examen = l['cod_servicio'], l['descripcion']
+            # CUPS en su propia columna (texto, para que Excel no le quite ceros ni lo vuelva número)
+            fila = [l['documento'], n, l['fecha'], l['paciente'], str(cups or ''), examen,
+                    l.get('cantidad_pago', l['cantidad']), valor]
             if por_horas:
                 fila += [l.get('_hora_cita') or '', l.get('_atendida') or '']
             for c, v in enumerate(fila, start=1):
                 celda = ws.cell(row=r, column=c, value=v)
-                base = estilo[min(c, 7) - 1]
+                base = estilo[min(c, 8) - 1]
                 _copiar_estilo(base, celda)
                 celda.alignment = copy(base.alignment)
                 if c == 3:
                     celda.number_format = 'DD/MM/YYYY'
-                elif c == 7:
+                elif c == 5:
+                    celda.number_format = '@'
+                elif c == 8:
                     celda.number_format = '"$"#,##0'
             ws.row_dimensions[r].height = min(alto or 15, 30)
         total_r = 7 + n_filas
         if por_horas:
             # Columnas extra: hora de la cita y si se atendió (con el estilo del encabezado VALOR)
-            for c, titulo in ((8, 'HORA CITA'), (9, 'ATENDIDA')):
+            for c, titulo in ((9, 'HORA CITA'), (10, 'ATENDIDA')):
                 celda = ws.cell(row=6, column=c, value=titulo)
-                _copiar_estilo(ws.cell(row=6, column=7), celda)
-                celda.alignment = copy(ws.cell(row=6, column=7).alignment)
-            ws.column_dimensions['H'].width = 12
-            ws.column_dimensions['I'].width = 20
+                _copiar_estilo(ws.cell(row=6, column=8), celda)
+                celda.alignment = copy(ws.cell(row=6, column=8).alignment)
+            ws.column_dimensions['I'].width = 12
+            ws.column_dimensions['J'].width = 20
         # Valor ya sumado (no fórmula): Excel en vista protegida muestra vacía una fórmula sin calcular
-        total = ws.cell(row=total_r, column=7, value=float(sum(l['honorario'] for l in lineas if not l['por_horas'])))
+        total = ws.cell(row=total_r, column=8, value=float(sum(l['honorario'] for l in lineas if not l['por_horas'])))
         total.number_format = '"$"#,##0'
         texto = ws.cell(row=total_r + 3, column=1)
         if texto.value and str(texto.value).startswith('Yo'):
