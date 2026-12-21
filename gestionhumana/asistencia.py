@@ -17,6 +17,10 @@ Reglas (2026-12-21, sin turnos cargados en Zeus para la mayoría del personal):
   el día tiene entrada y salida (normalmente falta la del almuerzo): no se marca como novedad.
 - Marcas a menos de 3 minutos entre sí cuentan como una (doble toque en el reloj).
 - Quien no marcó nunca en el periodo va en una lista aparte (puede no usar el reloj); no se le generan novedades.
+- Llegada tarde / salida anticipada: solo días con 2+ marcas y turno cargado en Zeus (Rj_MovProgramacion, bloques no
+  descanso). Tarde = primera marca después de HoraEntradaF (fin de la tolerancia de Zeus), en minutos desde
+  HoraEntrada. Salida anticipada = última marca antes de HoraSalidaI. Si la primera marca cae después de la mitad del turno (o la última antes) se toma como marca
+  faltante y no como retraso. Es informativo: no genera novedad.
 - La decisión sobre una novedad la toma una persona en GE; nunca se genera un descuento automático.
 """
 from collections import defaultdict
@@ -98,6 +102,14 @@ FROM dbo.Rj_Marcaciones
 WHERE FechaHora >= %s AND FechaHora < %s
 GROUP BY Iden_Contrato, CONVERT(date, FechaHora)
 """
+SQL_TURNOS = """
+SELECT Iden_Contrato, CONVERT(date, Fecha), MIN(HoraEntrada), MIN(ISNULL(HoraEntradaF, HoraEntrada)),
+       MAX(HoraSalida), MAX(ISNULL(HoraSalidaI, HoraSalida))
+FROM dbo.Rj_MovProgramacion
+WHERE Fecha >= %s AND Fecha < %s AND ISNULL(TipoDescanso, 0) = 0
+  AND HoraEntrada IS NOT NULL AND HoraSalida IS NOT NULL AND HoraSalida > HoraEntrada
+GROUP BY Iden_Contrato, CONVERT(date, Fecha)
+"""
 
 
 def contratos_nomina(desde, hasta):
@@ -128,6 +140,21 @@ def _festivos(desde, hasta):
     with connections['nomina'].cursor() as cur:
         cur.execute(SQL_FESTIVOS, [desde, hasta])
         return {_d(f) for (f,) in cur.fetchall()}
+
+
+def _turnos(desde, hasta):
+    """{(contrato, fecha): (entrada, fin tolerancia entrada, salida, inicio tolerancia salida)} de Zeus."""
+    with connections['nomina'].cursor() as cur:
+        cur.execute(SQL_TURNOS, [desde, hasta + timedelta(days=1)])
+        return {(int(i), _d(f)): (e, ef, sa, si) for i, f, e, ef, sa, si in cur.fetchall()}
+
+
+def _hhmm(dt):
+    return dt.strftime('%H:%M') if dt else None
+
+
+def _minutos(delta):
+    return int(delta.total_seconds() // 60)
 
 
 def _marcas_reloj(desde, hasta):
@@ -282,15 +309,17 @@ class AsistenciaView(APIView):
         festivos = _festivos(desde, hasta)
         ausencias = _ausencias_por_dia(desde, hasta)
         marcas = _marcas_reloj(desde, hasta)
+        turnos = _turnos(desde, hasta)
         gestion = {(n.iden_contrato, n.fecha): n for n in
                    NovedadAsistencia.objects.filter(fecha__range=(desde, hasta))}
 
-        personas, novedades, sin_marcaciones = [], [], []
+        personas, novedades, sin_marcaciones, detalle = [], [], [], []
         for c in sorted(contratos.values(), key=lambda x: x['nombre']):
             iden = c['iden_contrato']
             dias_marca = {f for (i, f) in marcas if i == iden}
             esperados = aus = marcados = 0
-            jornadas, nov_persona = [], []
+            jornadas, nov_persona, llegadas = [], [], []
+            tardes = min_tarde = antes = min_antes = dias_turno = 0
             d = eval_desde
             while d <= eval_hasta:
                 vigente = c['inicio'] <= d and (c['retiro'] is None or d <= c['retiro'])
@@ -298,6 +327,39 @@ class AsistenciaView(APIView):
                 lista = marcas.get((iden, d), [])
                 if lista and len(lista) >= 2:
                     jornadas.append((lista[-1] - lista[0]).total_seconds() / 3600)
+                turno = turnos.get((iden, d)) if vigente else None
+                if lista or turno:
+                    tarde = anticipada = None
+                    revisar = None
+                    if turno and len(lista) >= 2 and (iden, d) not in ausencias:
+                        dias_turno += 1
+                        ent, ent_f, sal, sal_i = turno
+                        mitad = ent + (sal - ent) / 2
+                        if lista[0] > mitad:
+                            revisar = 'Sin marca de entrada: la primera es después de la mitad del turno'
+                        elif lista[0] > ent_f:
+                            tarde = _minutos(lista[0] - ent)
+                            tardes += 1
+                            min_tarde += tarde
+                        if lista[-1] < mitad:
+                            revisar = 'Sin marca de salida: la última es antes de la mitad del turno'
+                        elif lista[-1] < sal_i:
+                            anticipada = _minutos(sal - lista[-1])
+                            antes += 1
+                            min_antes += anticipada
+                    if lista and habil and len(lista) >= 2:
+                        llegadas.append(lista[0].hour * 60 + lista[0].minute)
+                    detalle.append({
+                        'iden_contrato': iden, 'fecha': d.isoformat(), 'dia': DIAS[d.weekday()],
+                        'habil': habil, 'ausencia': ausencias.get((iden, d)),
+                        'turno': f'{_hhmm(turno[0])}–{_hhmm(turno[2])}' if turno else None,
+                        'entrada': _hhmm(lista[0]) if lista else None,
+                        'salida': _hhmm(lista[-1]) if len(lista) >= 2 else None,
+                        'horas': round((lista[-1] - lista[0]).total_seconds() / 3600, 2) if len(lista) >= 2 else None,
+                        'marcas': [x.strftime('%H:%M') for x in lista],
+                        'min_tarde': tarde, 'min_anticipada': anticipada,
+                        'revisar': revisar,
+                    })
                 if vigente and habil:
                     esperados += 1
                     if (iden, d) in ausencias:
@@ -315,6 +377,7 @@ class AsistenciaView(APIView):
                 d += timedelta(days=1)
 
             if not dias_marca:
+                detalle = [x for x in detalle if x['iden_contrato'] != iden]
                 if esperados:
                     sin_marcaciones.append({k: c[k] for k in ('iden_contrato', 'nombre', 'documento', 'cargo', 'area')}
                                            | {'dias_esperados': esperados, 'dias_ausencia': aus,
@@ -336,6 +399,10 @@ class AsistenciaView(APIView):
                 'area': c['area'], 'dias_esperados': esperados, 'dias_ausencia': aus, 'dias_marcados': marcados,
                 'cumplimiento': round(marcados / laborables, 4) if laborables else None,
                 'jornada_promedio': round(sum(jornadas) / len(jornadas), 2) if jornadas else None,
+                'llegada_promedio': (lambda m: f'{m // 60:02d}:{m % 60:02d}')(round(sum(llegadas) / len(llegadas)))
+                if llegadas else None,
+                'dias_con_turno': dias_turno, 'llegadas_tarde': tardes, 'minutos_tarde': min_tarde,
+                'salidas_anticipadas': antes, 'minutos_anticipada': min_antes,
                 'novedades': len(nov_persona),
                 'pendientes': sum(1 for g in gest if g is None),
                 'sin_marcacion': sum(1 for _f, t, _l in nov_persona if t == 'SIN_MARCACION'),
@@ -361,10 +428,17 @@ class AsistenciaView(APIView):
                 'no_justificadas': sum(1 for n in novedades if n['gestion'] and n['gestion']['decision'] == 'NO_JUSTIFICADA'),
                 'sin_marcacion': sum(1 for n in novedades if n['tipo'] == 'SIN_MARCACION'),
                 'incompletas': sum(1 for n in novedades if n['tipo'] == 'INCOMPLETA'),
+                'personas_con_turno': sum(1 for p in personas if p['dias_con_turno']),
+                'dias_con_turno': sum(p['dias_con_turno'] for p in personas),
+                'llegadas_tarde': sum(p['llegadas_tarde'] for p in personas),
+                'minutos_tarde': sum(p['minutos_tarde'] for p in personas),
+                'salidas_anticipadas': sum(p['salidas_anticipadas'] for p in personas),
+                'minutos_anticipada': sum(p['minutos_anticipada'] for p in personas),
             },
             'personas': sorted(personas, key=lambda x: (-x['pendientes'], x['nombre'])),
             'novedades': novedades,
             'sin_marcaciones': sin_marcaciones,
+            'detalle': sorted(detalle, key=lambda x: x['fecha'], reverse=True),
         })
 
 
