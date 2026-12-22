@@ -200,9 +200,60 @@ def _get_siesa_session() -> requests.Session:
     return _siesa_session_cache
 
 
+def _ids_con_lectura(estudio: int) -> list:
+    """
+    sis_deta.id de los procedimientos de imagen de la admisión que tienen su propia lectura en SIESA
+    (detalleshc.idSisDetaTemp). El reporte de SIESA imprime solo la lectura del id que recibe: una admisión
+    con doppler venoso (882317) y arterial (882308) tiene dos lecturas y antes solo se imprimía la de
+    MIN(sd.id). Los renglones sin lectura propia (ej. reconstrucción 3D 879910) no se imprimen.
+    """
+    with connections["zeussalud"].cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT sd.id
+            FROM sis_deta sd
+            WHERE sd.estudio = %s
+              AND LEFT(sd.cups, 2) IN ('87', '88', '92')
+              AND ISNULL(sd.ItemRevertido, 0) = 0
+              AND EXISTS (SELECT 1 FROM detalleshc dh WHERE dh.idSisDetaTemp = sd.id)
+            ORDER BY sd.id
+            """,
+            [estudio],
+        )
+        return [int(row[0]) for row in cursor.fetchall()]
+
+
+def _unir_pdfs(partes: list) -> bytes:
+    import io
+    from PyPDF2 import PdfReader, PdfWriter
+    escritor = PdfWriter()
+    for parte in partes:
+        for pagina in PdfReader(io.BytesIO(parte)).pages:
+            escritor.add_page(pagina)
+    salida = io.BytesIO()
+    escritor.write(salida)
+    return salida.getvalue()
+
+
 def _fetch_pdf_siesa(estudio: int, id_admision: int) -> bytes:
     """
-    Descarga el reporte de SIESA como PDF pasando la cookie de sesión
+    PDF del RESULTADO de imagen: un informe de SIESA por cada procedimiento con lectura propia, unidos en un
+    solo PDF (en el orden de sis_deta). Si la admisión no tiene lecturas ligadas, el informe de id_admision.
+    Si alguna lectura aún no está dictada (SinLecturaError) no se genera nada: se espera a que estén todas,
+    porque un RESULTADO ya guardado no se reemplaza.
+    """
+    try:
+        ids = _ids_con_lectura(estudio)
+    except Exception:
+        ids = []
+    if len(ids) <= 1:
+        return _fetch_pdf_siesa_item(estudio, ids[0] if ids else id_admision)
+    return _unir_pdfs([_fetch_pdf_siesa_item(estudio, i) for i in ids])
+
+
+def _fetch_pdf_siesa_item(estudio: int, id_admision: int) -> bytes:
+    """
+    Descarga el reporte de SIESA de un procedimiento (id = sis_deta.id) como PDF pasando la cookie de sesión
     directamente a wkhtmltopdf — idéntico al navegador con sesión activa.
     Si la sesión expira (500), re-autentica y reintenta.
     """

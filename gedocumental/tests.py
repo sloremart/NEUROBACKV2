@@ -3550,3 +3550,53 @@ class ExoneradaSinNumeroAutorizacionTests(SimpleTestCase):
 
     def test_sin_exoneracion_se_exige(self):
         self.assertEqual(self._estados(set()), {41619: 'SIN', 41620: 'SIN'})
+
+
+class ResultadoImagenVariasLecturasTests(SimpleTestCase):
+    """Doppler venoso + arterial en la misma admisión: dos lecturas en SIESA, un solo RESULTADO con ambas."""
+
+    @staticmethod
+    def _pdf(paginas=1):
+        import io
+        from PyPDF2 import PdfWriter
+        w = PdfWriter()
+        for _ in range(paginas):
+            w.add_blank_page(width=200, height=200)
+        b = io.BytesIO()
+        w.write(b)
+        return b.getvalue()
+
+    def _generar(self, ids, items=None):
+        from gedocumental import views_siesa
+        items = items or {}
+        llamadas = []
+
+        def item(estudio, i):
+            llamadas.append(i)
+            if isinstance(items.get(i), Exception):
+                raise items[i]
+            return self._pdf(items.get(i, 1))
+
+        with mock.patch.object(views_siesa, '_ids_con_lectura', return_value=ids), \
+                mock.patch.object(views_siesa, '_fetch_pdf_siesa_item', side_effect=item):
+            return views_siesa._fetch_pdf_siesa(90001, 500), llamadas
+
+    def test_une_las_dos_lecturas(self):
+        import io
+        from PyPDF2 import PdfReader
+        pdf, llamadas = self._generar([501, 502], {501: 1, 502: 2})
+        self.assertEqual(llamadas, [501, 502])
+        self.assertEqual(len(PdfReader(io.BytesIO(pdf)).pages), 3)
+
+    def test_una_lectura_usa_su_id(self):
+        _, llamadas = self._generar([502])
+        self.assertEqual(llamadas, [502])
+
+    def test_sin_lecturas_ligadas_usa_el_id_recibido(self):
+        _, llamadas = self._generar([])
+        self.assertEqual(llamadas, [500])
+
+    def test_si_falta_dictar_una_no_genera(self):
+        from gedocumental.views_siesa import SinLecturaError
+        with self.assertRaises(SinLecturaError):
+            self._generar([501, 502], {502: SinLecturaError('sin lectura')})
