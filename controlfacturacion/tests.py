@@ -239,10 +239,15 @@ class CategoriaYBolsaTests(SimpleTestCase):
     def test_bolsa_bloqueos(self):
         from decimal import Decimal
         from controlfacturacion.services import honorarios as h
-        valor, texto = h.honorario_bolsa_bloqueo(22, 10, 226)
-        # 6.789.478 / 226 × 10 × 70 %
-        self.assertEqual(valor, h._redondear(Decimal(6789478) / Decimal(226) * 10 * Decimal('0.7')))
+        # Más de 67 puntos en la clínica: se divide en 67 (tope de la nota técnica)
+        valor, texto = h.honorario_bolsa_bloqueo(22, 8, 78)
+        self.assertEqual(valor, h._redondear(Decimal(6789478) / Decimal(67) * 8 * Decimal('0.7')))
         self.assertIn('70 %', texto)
+        self.assertIn('máximo 67', texto)
+        # Menos de 67: se divide por los puntos hechos
+        valor, texto = h.honorario_bolsa_bloqueo(22, 10, 50)
+        self.assertEqual(valor, h._redondear(Decimal(6789478) / Decimal(50) * 10 * Decimal('0.7')))
+        self.assertNotIn('máximo', texto)
         self.assertIsNone(h.honorario_bolsa_bloqueo(3, 10, 226))   # otro médico: tarifa normal
         # Solo los bloqueos del contrato MRC van a la bolsa
         self.assertTrue(h.en_bolsa_bloqueos(22, '053105-10', 'SANITAS MRC CONTRIBUTIVO'))

@@ -45,7 +45,9 @@ CUPS_BLOQUEO = ('53105', '53106', '53111')
 BOLSA_BLOQUEOS = {
     # Mario Andrés Velasco Márquez (corregido 2026-12-11: la bolsa es de él, NO del Dr. Ortega, que cobra todos sus
     # bloqueos a $40.000 por punto): solo sus bloqueos del contrato Sanitas MRC; los de otros contratos con su tarifa
-    22: {'valor_mes': 6789478, 'porcentaje': 70, 'contrato': 'MRC'},
+    # max_puntos: la nota técnica MRC cubre máximo 67 puntos al mes; si la clínica hace más, el valor se divide en 67
+    # (regla 2026-12-22). Con menos puntos se divide por los puntos hechos.
+    22: {'valor_mes': 6789478, 'porcentaje': 70, 'contrato': 'MRC', 'max_puntos': 67},
 }
 # Categorías del detalle del médico, en el orden en que se muestran
 CATEGORIAS = ('CONSULTAS', 'RADIOGRAFÍA (RX)', 'RX COLUMNA TOTAL (x3)', 'TOMOGRAFÍA (TAC)', 'RESONANCIA', 'ECOGRAFÍA', 'DOPPLER',
@@ -282,10 +284,12 @@ def honorario_bolsa_bloqueo(cod_medico, puntos_paciente, puntos_mes) -> tuple[De
     bolsa = BOLSA_BLOQUEOS.get(cod_medico)
     if not bolsa or not puntos_mes:
         return None
-    valor_1 = Decimal(bolsa['valor_mes']) / Decimal(str(puntos_mes))
+    divisor = min(float(puntos_mes), bolsa['max_puntos']) if bolsa.get('max_puntos') else float(puntos_mes)
+    valor_1 = Decimal(bolsa['valor_mes']) / Decimal(str(divisor))
     honorario = _redondear(valor_1 * Decimal(str(puntos_paciente)) * Decimal(bolsa['porcentaje']) / 100)
     miles = lambda v: f"{int(_redondear(Decimal(v))):,}".replace(',', '.')
-    texto = (f"Bolsa {bolsa.get('contrato', '')} ${miles(bolsa['valor_mes'])} / {float(puntos_mes):g} puntos de la clínica en el mes = ${miles(valor_1)} "
+    tope = f" (máximo {divisor:g})" if divisor < float(puntos_mes) else ''
+    texto = (f"Bolsa {bolsa.get('contrato', '')} ${miles(bolsa['valor_mes'])} / {float(puntos_mes):g} puntos de la clínica en el mes{tope} = ${miles(valor_1)} "
              f"por punto × {bolsa['porcentaje']} %")
     return honorario, texto
 
