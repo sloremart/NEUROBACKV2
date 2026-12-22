@@ -303,7 +303,14 @@ class AsistenciaView(APIView):
         if not cobertura['desde']:
             return Response({'error': 'Todavía no hay marcaciones del reloj en GE. Sincronice los relojes.',
                              'sin_datos': True}, status=503)
-        eval_desde, eval_hasta = max(desde, cobertura['desde']), min(hasta, cobertura['hasta'], date.today())
+        hoy = date.today()
+        # Hasta dónde hay datos: la última marca o la última lectura correcta de TODOS los relojes
+        # (si se leyeron hoy y nadie ha marcado, hoy igual está cubierto).
+        ultimas_ok = [SincronizacionReloj.objects.filter(dispositivo=k, estado='OK').aggregate(f=Max('fecha'))['f']
+                      for k in biometrico.DISPOSITIVOS]
+        ultima_lectura = min(ultimas_ok) if all(ultimas_ok) else None
+        cubierto = max(cobertura['hasta'], ultima_lectura.date() if ultima_lectura else cobertura['hasta'])
+        eval_desde, eval_hasta = max(desde, cobertura['desde']), min(hasta, cubierto, hoy)
 
         contratos = contratos_nomina(desde, hasta)
         festivos = _festivos(desde, hasta)
@@ -325,13 +332,14 @@ class AsistenciaView(APIView):
                 vigente = c['inicio'] <= d and (c['retiro'] is None or d <= c['retiro'])
                 habil = d.weekday() < 5 and d not in festivos
                 lista = marcas.get((iden, d), [])
-                if lista and len(lista) >= 2:
+                en_curso = d == hoy   # el día no ha terminado: se ve el detalle, pero no cuenta ni genera novedades
+                if lista and len(lista) >= 2 and not en_curso:
                     jornadas.append((lista[-1] - lista[0]).total_seconds() / 3600)
                 turno = turnos.get((iden, d)) if vigente else None
                 if lista or turno:
                     tarde = anticipada = None
                     revisar = None
-                    if turno and len(lista) >= 2 and (iden, d) not in ausencias:
+                    if turno and lista and (iden, d) not in ausencias and (len(lista) >= 2 or en_curso):
                         dias_turno += 1
                         ent, ent_f, sal, sal_i = turno
                         mitad = ent + (sal - ent) / 2
@@ -341,7 +349,9 @@ class AsistenciaView(APIView):
                             tarde = _minutos(lista[0] - ent)
                             tardes += 1
                             min_tarde += tarde
-                        if lista[-1] < mitad:
+                        if en_curso:
+                            pass   # todavía no termina el día: la salida no se evalúa
+                        elif lista[-1] < mitad:
                             revisar = 'Sin marca de salida: la última es antes de la mitad del turno'
                         elif lista[-1] < sal_i:
                             anticipada = _minutos(sal - lista[-1])
@@ -351,7 +361,7 @@ class AsistenciaView(APIView):
                         llegadas.append(lista[0].hour * 60 + lista[0].minute)
                     detalle.append({
                         'iden_contrato': iden, 'fecha': d.isoformat(), 'dia': DIAS[d.weekday()],
-                        'habil': habil, 'ausencia': ausencias.get((iden, d)),
+                        'habil': habil, 'ausencia': ausencias.get((iden, d)), 'en_curso': en_curso,
                         'turno': f'{_hhmm(turno[0])}–{_hhmm(turno[2])}' if turno else None,
                         'entrada': _hhmm(lista[0]) if lista else None,
                         'salida': _hhmm(lista[-1]) if len(lista) >= 2 else None,
@@ -360,13 +370,13 @@ class AsistenciaView(APIView):
                         'min_tarde': tarde, 'min_anticipada': anticipada,
                         'revisar': revisar,
                     })
-                if vigente and habil:
+                if vigente and habil and not en_curso:
                     esperados += 1
                     if (iden, d) in ausencias:
                         aus += 1
                     elif lista:
                         marcados += 1
-                if vigente and (habil or lista) and (iden, d) not in ausencias:
+                if vigente and (habil or lista) and (iden, d) not in ausencias and not en_curso:
                     tipo = None
                     if habil and not lista:
                         tipo = 'SIN_MARCACION'
@@ -416,7 +426,9 @@ class AsistenciaView(APIView):
         return Response({
             'desde': desde.isoformat(), 'hasta': hasta.isoformat(),
             'evaluado': {'desde': eval_desde.isoformat(), 'hasta': eval_hasta.isoformat()},
-            'cobertura_reloj': {'desde': cobertura['desde'].isoformat(), 'hasta': cobertura['hasta'].isoformat()},
+            'cobertura_reloj': {'desde': cobertura['desde'].isoformat(), 'hasta': cubierto.isoformat()},
+            'ultima_lectura': ultima_lectura.strftime('%Y-%m-%d %H:%M') if ultima_lectura else None,
+            'hoy': hoy.isoformat(),
             'motivos': MOTIVOS,
             'resumen': {
                 'personas': len(personas), 'sin_marcaciones': len(sin_marcaciones),
