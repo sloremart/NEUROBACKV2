@@ -3600,3 +3600,66 @@ class ResultadoImagenVariasLecturasTests(SimpleTestCase):
         from gedocumental.views_siesa import SinLecturaError
         with self.assertRaises(SinLecturaError):
             self._generar([501, 502], {502: SinLecturaError('sin lectura')})
+
+
+class UnirResultadosLecturasTests(SimpleTestCase):
+    """Comando unir_resultados_lecturas: regenera el RESULTADO con todas las lecturas (doppler venoso + arterial)."""
+
+    def _correr(self, ids, archivos, aplicar=True, pdf=b'%PDF-unido'):
+        import io
+        from django.core.management import call_command
+        from gedocumental.management.commands import unir_resultados_lecturas as cmd
+        self.media = tempfile.mkdtemp()
+        qs = mock.MagicMock()
+        qs.order_by.return_value = archivos
+        salida = io.StringIO()
+        with mock.patch.object(cmd, '_ids_con_lectura', return_value=ids), \
+                mock.patch.object(cmd, '_fetch_pdf_siesa', return_value=pdf) as fetch, \
+                mock.patch.object(cmd, '_copiar_a_examenes'), \
+                mock.patch.object(cmd, '_informes_en_pdf', return_value=1), \
+                mock.patch.object(cmd.ArchivoFacturacion.objects, 'filter', return_value=qs), \
+                mock.patch.object(cmd.ArchivoFacturacion.objects, 'create') as crear, \
+                self.settings(MEDIA_ROOT=self.media):
+            call_command('unir_resultados_lecturas', '--admision', '90001', *(['--aplicar'] if aplicar else []),
+                         stdout=salida)
+        return salida.getvalue(), fetch, crear
+
+    def _archivo_sistema(self):
+        carpeta = os.path.join(self.media_previo, 'gdocumental', 'archivosFacturacion', '90001')
+        os.makedirs(carpeta, exist_ok=True)
+        ruta = os.path.join(carpeta, '90001R.pdf')
+        with open(ruta, 'wb') as f:
+            f.write(b'%PDF-viejo')
+        a = mock.MagicMock(NombreArchivo='90001R.pdf', Usuario_id=None)
+        a.RutaArchivo.path = ruta
+        return a, ruta
+
+    def test_una_lectura_no_hace_nada(self):
+        out, fetch, _ = self._correr([501], [])
+        self.assertIn('nada que unir', out)
+        fetch.assert_not_called()
+
+    def test_simulacion_no_genera(self):
+        self.media_previo = tempfile.mkdtemp()
+        a, _ = self._archivo_sistema()
+        out, fetch, _ = self._correr([501, 502], [a], aplicar=False)
+        self.assertIn('2 lecturas', out)
+        fetch.assert_not_called()
+
+    def test_reemplaza_el_del_sistema_y_guarda_respaldo(self):
+        self.media_previo = tempfile.mkdtemp()
+        a, ruta_vieja = self._archivo_sistema()
+        out, fetch, crear = self._correr([501, 502], [a])
+        self.assertIn('unido', out)
+        fetch.assert_called_once_with(90001, 501)
+        crear.assert_not_called()
+        a.save.assert_called_once()
+        nueva = os.path.join(self.media, 'gdocumental', 'archivosFacturacion', '90001', '90001R.pdf')
+        with open(nueva, 'rb') as f:
+            self.assertEqual(f.read(), b'%PDF-unido')
+        self.assertTrue(any(n.startswith('90001R_antes_') for n in os.listdir(os.path.dirname(ruta_vieja))))
+
+    def test_sin_resultado_lo_crea(self):
+        out, _, crear = self._correr([501, 502], [])
+        crear.assert_called_once()
+        self.assertIn('crear RESULTADO', out)
