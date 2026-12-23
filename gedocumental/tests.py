@@ -3090,10 +3090,18 @@ class CronMedicoResultadoTests(SimpleTestCase):
         qs.values_list.return_value = [101, 101, 202]
         with mock.patch.object(cmd.ArchivoFacturacion.objects, 'filter', return_value=qs) as filtro, \
                 mock.patch('controlfacturacion.services.medico_resultado.procesar',
-                           return_value={'archivos': 3, 'leidos': 2, 'errores': 0, 'sin_medico': 1}) as procesar:
+                           return_value={'archivos': 3, 'leidos': 2, 'errores': 0, 'sin_medico': 1}) as procesar, \
+                mock.patch('controlfacturacion.services.cantidad_resultado.estudios_electro',
+                           return_value={202}) as electro, \
+                mock.patch('controlfacturacion.services.cantidad_resultado.procesar',
+                           return_value={'leidos': 1, 'errores': 0}) as procesar_electro:
             comando = cmd.Command(stdout=StringIO())
             comando._leer_medicos(7)
         procesar.assert_called_once_with({101, 202})
+        # Electrodiagnóstico: cantidad del resultado de los mismos estudios
+        electro.assert_called_once_with({101, 202})
+        procesar_electro.assert_called_once_with({202})
+        self.assertIn('electrodiagnóstico): 1 leídos ahora', comando.stdout._out.getvalue())
         self.assertEqual(filtro.call_args.kwargs['Tipo__iexact'], 'RESULTADO')
         self.assertIn('2 leídos ahora', comando.stdout._out.getvalue())
 
