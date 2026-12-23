@@ -7,8 +7,9 @@ reemplaza el RESULTADO de la admisión:
   - el generado por el sistema ({estudio}R.pdf) se sobrescribe;
   - si solo hay uno subido por una persona, ese registro pasa a apuntar al PDF unido;
   - si no hay RESULTADO, se crea.
-El archivo anterior se conserva en la misma carpeta como {nombre}_antes_{fecha}.pdf. No toca aprobaciones de
-Cuentas Médicas ni el estado de radicado.
+El archivo anterior se conserva en la misma carpeta como {nombre}_antes_{fecha}.pdf.
+NO se tocan las admisiones ya radicadas (algún archivo con Radicado=True) ni las que ya tienen el visto bueno de
+Cuentas Médicas (RevisionCuentasMedicas=True): ya pasaron la auditoría y no hace falta cambiarles el resultado.
 
 Uso:
   python manage.py unir_resultados_lecturas --desde 2026-11-01              # busca todas (cualquier entidad) con
@@ -28,7 +29,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connections
 
-from gedocumental.models import ArchivoFacturacion
+from gedocumental.models import ArchivoFacturacion, AuditoriaCuentasMedicas
 from gedocumental.views_siesa import (
     SinLecturaError, _copiar_a_examenes, _fetch_pdf_siesa, _ids_con_lectura,
 )
@@ -113,6 +114,13 @@ class Command(BaseCommand):
         if len(ids) < 2:
             self.stdout.write(f"{adm}: {len(ids)} lectura(s) en SIESA, nada que unir")
             return 'una lectura'
+
+        if ArchivoFacturacion.objects.filter(Admision_id=adm, Radicado=True).exists():
+            self.stdout.write(f"{adm}: ya radicada, no se cambia")
+            return 'radicada'
+        if AuditoriaCuentasMedicas.objects.filter(AdmisionId=adm, RevisionCuentasMedicas=True).exists():
+            self.stdout.write(f"{adm}: ya tiene visto bueno de Cuentas Medicas, no se cambia")
+            return 'con visto bueno'
 
         resultados = list(ArchivoFacturacion.objects.filter(Admision_id=adm, Tipo='RESULTADO').order_by('IdArchivo'))
         sistema = [a for a in resultados if a.NombreArchivo == f"{adm}R.pdf"]

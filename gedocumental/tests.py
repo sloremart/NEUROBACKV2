@@ -3605,6 +3605,9 @@ class ResultadoImagenVariasLecturasTests(SimpleTestCase):
 class UnirResultadosLecturasTests(SimpleTestCase):
     """Comando unir_resultados_lecturas: regenera el RESULTADO con todas las lecturas (doppler venoso + arterial)."""
 
+    radicada = False
+    visto_bueno = False
+
     def _correr(self, ids, archivos, aplicar=True, pdf=b'%PDF-unido'):
         import io
         from django.core.management import call_command
@@ -3612,12 +3615,16 @@ class UnirResultadosLecturasTests(SimpleTestCase):
         self.media = tempfile.mkdtemp()
         qs = mock.MagicMock()
         qs.order_by.return_value = archivos
+        qs.exists.return_value = self.radicada
+        self.auditoria = mock.MagicMock()
+        self.auditoria.exists.return_value = self.visto_bueno
         salida = io.StringIO()
         with mock.patch.object(cmd, '_ids_con_lectura', return_value=ids), \
                 mock.patch.object(cmd, '_fetch_pdf_siesa', return_value=pdf) as fetch, \
                 mock.patch.object(cmd, '_copiar_a_examenes'), \
                 mock.patch.object(cmd, '_informes_en_pdf', return_value=1), \
                 mock.patch.object(cmd.ArchivoFacturacion.objects, 'filter', return_value=qs), \
+                mock.patch.object(cmd.AuditoriaCuentasMedicas.objects, 'filter', return_value=self.auditoria), \
                 mock.patch.object(cmd.ArchivoFacturacion.objects, 'create') as crear, \
                 self.settings(MEDIA_ROOT=self.media):
             call_command('unir_resultados_lecturas', '--admision', '90001', *(['--aplicar'] if aplicar else []),
@@ -3658,6 +3665,18 @@ class UnirResultadosLecturasTests(SimpleTestCase):
         with open(nueva, 'rb') as f:
             self.assertEqual(f.read(), b'%PDF-unido')
         self.assertTrue(any(n.startswith('90001R_antes_') for n in os.listdir(os.path.dirname(ruta_vieja))))
+
+    def test_radicada_no_se_cambia(self):
+        self.radicada = True
+        out, fetch, _ = self._correr([501, 502], [])
+        self.assertIn('ya radicada', out)
+        fetch.assert_not_called()
+
+    def test_con_visto_bueno_no_se_cambia(self):
+        self.visto_bueno = True
+        out, fetch, _ = self._correr([501, 502], [])
+        self.assertIn('visto bueno', out)
+        fetch.assert_not_called()
 
     def test_sin_resultado_lo_crea(self):
         out, _, crear = self._correr([501, 502], [])
