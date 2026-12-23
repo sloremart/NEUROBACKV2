@@ -18,6 +18,7 @@ Reglas en controlfacturacion/services/honorarios.py.
 """
 
 import hashlib
+import html
 import io
 import os
 import re
@@ -227,7 +228,7 @@ def _lineas_zeus_sin_cache(periodo: str) -> list[dict]:
             continue
         lineas.append({
             'sis_deta_id': int(sid), 'estudio': int(estudio), 'fecha': fecha,
-            'cod_servicio': h.norm_cups(cod), 'descripcion': _reparar_texto(desc or '').strip(),
+            'cod_servicio': h.norm_cups(cod), 'descripcion': _texto_zeus(desc),
             'cantidad': float(cant or 1), 'valor_facturado': Decimal(str(total or 0)),
             'cod_medico_zeus': int(medico) if medico else SIN_MEDICO,
             'paciente': _reparar_texto(' '.join((paciente or '').split())),
@@ -235,8 +236,38 @@ def _lineas_zeus_sin_cache(periodo: str) -> list[dict]:
             'contrato': _reparar_texto(contrato or ''), 'factura': factura or '',
             'fecha_siesa': fecha_siesa if fecha_siesa != fecha else None,
         })
+    lineas = _sin_consultas_duplicadas(lineas)
     lineas = _por_mes_de_lectura(lineas)
     return [l for l in lineas if inicio <= l['fecha'] < fin]
+
+
+def _texto_zeus(texto) -> str:
+    """Descripción de Zeus legible: repara la doble codificación y las entidades HTML que deja la historia clínica
+    web ("NEUROLOG&amp;Iacute;A", codificado varias veces)."""
+    texto = _reparar_texto(texto or '')
+    for _ in range(10):   # cada vez que se edita la historia se codifica otra vez (&amp;amp;amp;Iacute;)
+        previo, texto = texto, html.unescape(texto)
+        if texto == previo:
+            break
+    return texto.strip()
+
+
+def _sin_consultas_duplicadas(lineas: list[dict]) -> list[dict]:
+    """
+    Una consulta se paga una vez por admisión. En SIESA a veces queda cargada dos veces: la carga admisiones y el
+    médico la vuelve a agregar al cerrar la historia clínica (caso 39449, ~17 en nov-dic 2026). Se deja la primera
+    (la de admisiones) y se marca para avisar que en SIESA está repetida.
+    """
+    vistas, salida = {}, []
+    for l in sorted(lineas, key=lambda x: x['sis_deta_id']):
+        if h.categoria(l['cod_servicio'], l['descripcion']) == 'CONSULTAS':
+            clave = (l['estudio'], h.cups_base(l['cod_servicio']))
+            if clave in vistas:
+                vistas[clave]['repetida_siesa'] = vistas[clave].get('repetida_siesa', 1) + 1
+                continue
+            vistas[clave] = l
+        salida.append(l)
+    return salida
 
 
 def _mes(fecha) -> str:
@@ -650,6 +681,9 @@ def construir(periodo: str) -> dict:
         l['honorario'] = h.honorario_final(calculado, l['estado'], l['valor_ajustado'], l['valor_glosa'])
         base = l['valor_ajustado'] if l['valor_ajustado'] is not None else calculado
         l['valor_glosado'] = (base - l['honorario']) if l['estado'] == 'GLOSA' else Decimal(0)
+        if l.get('repetida_siesa'):
+            alertas.append(f"La consulta está cargada {l['repetida_siesa']} veces en esta admisión de SIESA "
+                           f"(admisiones y la historia clínica): se paga una; corregir en SIESA")
         l['alertas'] = alertas
         l['sin_tarifa'] = tarifa is None and l['tipo'] != 'AGENDA' and not l['por_horas']
 

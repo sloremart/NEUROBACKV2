@@ -741,3 +741,16 @@ class RxComparativaInternaTests(SimpleTestCase):
         pareja, otro, sin = h.cruzar_lumier([linea], [e])
         self.assertEqual(list(pareja), [1])
         self.assertFalse(otro)
+
+
+class ConsultaRepetidaSiesaTests(SimpleTestCase):
+    def test_consulta_cargada_dos_veces_se_paga_una(self):
+        from controlfacturacion.views_auditoria import _sin_consultas_duplicadas, _texto_zeus
+        base = {'estudio': 39449, 'cod_servicio': '890374', 'descripcion': 'CONSULTA CONTROL NEUROLOGIA'}
+        lineas = [dict(base, sis_deta_id=61917), dict(base, sis_deta_id=61884),
+                  dict(base, sis_deta_id=61900, cod_servicio='883101', descripcion='RESONANCIA'),
+                  dict(base, sis_deta_id=61901, estudio=39450)]
+        salida = _sin_consultas_duplicadas(lineas)
+        self.assertEqual([l['sis_deta_id'] for l in salida], [61884, 61900, 61901])   # queda la de admisiones
+        self.assertEqual(salida[0]['repetida_siesa'], 2)
+        self.assertEqual(_texto_zeus('NEUROLOG&amp;amp;amp;Iacute;A'), 'NEUROLOGÍA')
