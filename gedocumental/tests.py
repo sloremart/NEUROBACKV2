@@ -3747,3 +3747,65 @@ class RearmarTablaLecturaTests(SimpleTestCase):
         self.assertEqual(_rearmar_tablas_lectura(html), html)
         html2 = '<br>'.join(['Estructura', 'Diámetro', 'Valsalva', 'Unión', '', '3 mm', '', 'Negativa'])
         self.assertEqual(_rearmar_tablas_lectura(html2), html2)   # una sola fila: no es tabla
+
+
+class RearmarTablaLecturaSiesaTests(SimpleTestCase):
+    """Formato real del reporte de SIESA: la lectura va en <p style="white-space: pre-line"> con saltos \\n."""
+
+    P = '<p style="white-space: pre-line; font-family: Arial; margin: auto">'
+
+    def _html(self, texto):
+        return f'<td style="font-size: 13px">{self.P}{texto}</p></td>'
+
+    VENOSO = (' SISTEMA SUPERFICIAL \n     \n   Estructura \n    Diámetro \n    Dilatación \n    Incompetencia \n'
+              '    Valsalva \n    Tromboflebitis \n    Unión  safeno femoral \n      \n    2.9 mm \n      \n    Negativa \n'
+              '      \n    Negativa \n      \n    Negativa \n      \n    Negativa \n    Safena mayor  muslo \n      \n'
+              '    2.3  mm \n      \n    Negativa \n      \n    Negativa \n      \n    Negativa \n      \n    Negativa \n'
+              '    Safena menor \n    2.3 mm \n    Negativa \n    Negativa \n    Negativa \n    Negativa \n      \n'
+              '   El sistema de la safena mayor y menor tienen curso y calibre normales con adecuado flujo. \n     \n'
+              '   MIEMBRO INFERIOR IZQUIERDO \n')
+
+    ARTERIAL = (' ECOGRAFIA DOPPLER DE VASOS ARTERIALES \n     \n     \n    DERECHA \n      \n    IZQUIERDA \n      \n'
+                '      \n    Velocidad  \n    Cm/seg  \n    Onda \n    Velocidad \n    Onda \n    Femoral común  \n'
+                '     37 \n      Trifásica  \n     44 \n    Trifásica  \n    Femoral superficial \n     40 \n'
+                '      Trifásica  \n     40 \n    Trifásica  \n    Poplitea \n     45 \n    Trifásica    \n     40 \n'
+                '    Trifásica  \n    Pedia \n     20 \n    Trifásica    \n     20 \n      Trifásica  \n      \n      \n'
+                '     El contorno y recorrido de las arterias femorales común, superficial y profunda son normales.   \n'
+                '     \n   OPINION:  \n   DOPPLER ARTERIAL DE MIEMBROS INFERIORES NORMAL. \n')
+
+    @staticmethod
+    def _celdas(html):
+        import re
+        filas = re.findall(r'<tr[^>]*>(.*?)</tr>', html, re.S)
+        return [[re.sub(r'<[^>]+>', '', c) for c in re.findall(r'<t[hd][^>]*>(.*?)</t[hd]>', f, re.S)] for f in filas]
+
+    def test_venoso_texto_siguiente_queda_en_su_parrafo(self):
+        from gedocumental.views_siesa import _rearmar_tablas_lectura
+        salida = _rearmar_tablas_lectura(self._html(self.VENOSO))
+        celdas = self._celdas(salida)
+        self.assertEqual(celdas[1], ['Unión safeno femoral', '2.9 mm', 'Negativa', 'Negativa', 'Negativa', 'Negativa'])
+        self.assertEqual(celdas[3], ['Safena menor', '2.3 mm', 'Negativa', 'Negativa', 'Negativa', 'Negativa'])
+        # El <p> se cierra antes de la tabla y se vuelve a abrir igual después (saltos de línea y letra)
+        antes, despues = salida.split('<table', 1)[0], salida.split('</table>', 1)[1]
+        self.assertTrue(antes.rstrip().endswith('</p>'))
+        self.assertTrue(despues.startswith(self.P))
+        self.assertIn('MIEMBRO INFERIOR IZQUIERDO', despues)
+
+    def test_arterial(self):
+        from gedocumental.views_siesa import _rearmar_tablas_lectura
+        salida = _rearmar_tablas_lectura(self._html(self.ARTERIAL))
+        celdas = self._celdas(salida)
+        self.assertEqual(celdas[0], ['', 'DERECHA', 'IZQUIERDA'])
+        self.assertEqual(celdas[1], ['Arteria', 'Velocidad (cm/seg)', 'Onda', 'Velocidad (cm/seg)', 'Onda'])
+        self.assertEqual(celdas[2], ['Femoral común', '37', 'Trifásica', '44', 'Trifásica'])
+        self.assertEqual(celdas[-1], ['Pedia', '20', 'Trifásica', '20', 'Trifásica'])
+        self.assertEqual(len(celdas), 6)
+        despues = salida.split('</table>', 1)[1]
+        self.assertTrue(despues.startswith(self.P))
+        self.assertIn('OPINION:', despues)
+        self.assertIn('ECOGRAFIA DOPPLER DE VASOS ARTERIALES', salida.split('<table', 1)[0])
+
+    def test_derecha_suelta_no_cambia(self):
+        from gedocumental.views_siesa import _rearmar_tablas_lectura
+        html = self._html(' MIEMBRO INFERIOR DERECHA \n DERECHA \n Sin alteraciones en el trayecto. \n IZQUIERDA \n Normal \n')
+        self.assertEqual(_rearmar_tablas_lectura(html), html)

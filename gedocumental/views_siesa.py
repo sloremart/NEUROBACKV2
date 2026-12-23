@@ -173,33 +173,95 @@ def _leer_tabla(lineas: list, i: int):
     return encabezado, filas, ultima
 
 
-def _tabla_html(encabezado, filas) -> str:
-    celda = 'border:1px solid #999;padding:1px 6px;text-align:left;'
+# Doppler arterial: DERECHA / IZQUIERDA / Velocidad / Cm/seg / Onda / Velocidad / Onda, luego cada arteria con
+# velocidad y onda de cada lado, todo seguido (sin renglones vacíos).
+_VALOR_VELOCIDAD = re.compile(r'^(?:\d+(?:[.,]\d+)?(?:\s*cm\s*/?\s*s(?:eg)?)?|-+|n/?a|no\s+valorable)$', re.IGNORECASE)
+
+
+def _es_nombre(texto: str) -> bool:
+    return 0 < len(texto) <= _MAX_CELDA and re.search(r'[A-Za-zÁÉÍÓÚáéíóúÑñ]', texto) and not _VALOR_VELOCIDAD.match(texto)
+
+
+def _leer_tabla_arterial(lineas: list, i: int):
+    """Tabla arterial que empieza en lineas[i] ('DERECHA'): (encabezado, filas, última línea) o None."""
+    llenas = [(k, lineas[k][2]) for k in range(i + 1, len(lineas)) if lineas[k][2]]
+    if not llenas or llenas[0][1].lower() != 'izquierda':
+        return None
+
+    def fila_en(p):
+        if p + 4 >= len(llenas):
+            return None
+        nombre, v1, o1, v2, o2 = (llenas[p + d][1] for d in range(5))
+        if (_es_nombre(nombre) and _VALOR_VELOCIDAD.match(v1) and _es_nombre(o1)
+                and _VALOR_VELOCIDAD.match(v2) and _es_nombre(o2)):
+            return [nombre, v1, o1, v2, o2]
+        return None
+
+    p = next((q for q in range(1, min(10, len(llenas))) if fila_en(q)), None)
+    if p is None:
+        return None
+    filas = []
+    while (fila := fila_en(p)) is not None:
+        filas.append(fila)
+        p += 5
+    if len(filas) < 2:
+        return None
+    encabezado = ['Arteria', 'Velocidad (cm/seg)', 'Onda', 'Velocidad (cm/seg)', 'Onda']
+    return encabezado, filas, llenas[p - 1][0]
+
+
+def _tabla_html(encabezado, filas, grupos=None) -> str:
+    celda = 'border:1px solid #999;padding:1px 6px;text-align:left;font-size:11px;font-family:Arial;'
     esc = html_lib.escape
-    cab = ''.join(f'<th style="{celda}background:#EEE;">{esc(c)}</th>' for c in encabezado)
+    th = f'{celda}background:#EEE;font-weight:bold;'
+    cab = ''
+    if grupos:
+        cab += '<tr>' + ''.join(f'<th colspan="{n}" style="{th}text-align:center;">{esc(t)}</th>' for t, n in grupos) + '</tr>'
+    cab += '<tr>' + ''.join(f'<th style="{th}">{esc(c)}</th>' for c in encabezado) + '</tr>'
     cuerpo = ''.join(
         '<tr style="page-break-inside:avoid;">' + ''.join(f'<td style="{celda}">{esc(c)}</td>' for c in f) + '</tr>'
         for f in filas
     )
-    return (f'<table style="border-collapse:collapse;margin:4px 0;font-size:inherit;">'
-            f'<thead><tr>{cab}</tr></thead><tbody>{cuerpo}</tbody></table>')
+    return (f'<table style="border-collapse:collapse;margin:4px 0;">'
+            f'<thead>{cab}</thead><tbody>{cuerpo}</tbody></table>')
+
+
+def _insertar_tabla(html: str, inicio: int, fin: int, tabla: str) -> str:
+    """
+    Pone la tabla en lugar de html[inicio:fin]. La lectura de SIESA va dentro de <p style="white-space:pre-line">
+    y una tabla no puede ir dentro de un <p>: el navegador lo cierra y el texto siguiente pierde los saltos de
+    línea y la letra. Se cierra el <p> antes de la tabla y se abre otro igual después.
+    """
+    parrafo = None
+    for m in re.finditer(r'<p\b[^>]*>', html[:inicio], re.IGNORECASE):
+        parrafo = m
+    if parrafo and html.lower().rfind('</p', 0, inicio) < parrafo.start():
+        return html[:inicio] + '</p>' + tabla + parrafo.group(0) + html[fin:]
+    return html[:inicio] + tabla + html[fin:]
 
 
 def _rearmar_tablas_lectura(html: str) -> str:
-    """Vuelve a armar como tabla los bloques 'Estructura | Diámetro | ...' que SIESA guarda una celda por renglón."""
-    if not re.search(r'Estructura', html, re.IGNORECASE):
+    """
+    Vuelve a armar como tabla los bloques que SIESA guarda una celda por renglón: 'Estructura | Diámetro | ...'
+    (doppler venoso) y 'DERECHA | IZQUIERDA | Velocidad | Onda' (doppler arterial).
+    """
+    if not re.search(r'Estructura|DERECHA', html, re.IGNORECASE):
         return html
     for _ in range(10):                             # puede haber una tabla por miembro
         lineas = _lineas_html(html)
         hecho = False
         for i, (inicio, _fin, texto) in enumerate(lineas):
-            if texto.lower() != 'estructura':
+            clave = texto.lower()
+            if clave == 'estructura':
+                tabla, grupos = _leer_tabla(lineas, i), None
+            elif clave == 'derecha':
+                tabla, grupos = _leer_tabla_arterial(lineas, i), [('', 1), ('DERECHA', 2), ('IZQUIERDA', 2)]
+            else:
                 continue
-            tabla = _leer_tabla(lineas, i)
             if not tabla:
                 continue
             encabezado, filas, ultima = tabla
-            html = html[:inicio] + _tabla_html(encabezado, filas) + html[lineas[ultima][1]:]
+            html = _insertar_tabla(html, inicio, lineas[ultima][1], _tabla_html(encabezado, filas, grupos))
             hecho = True
             break
         if not hecho:
