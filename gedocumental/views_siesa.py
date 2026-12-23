@@ -102,6 +102,111 @@ def _destablar_lectura(html: str) -> str:
     )
     return html[:m.start()] + replacement + html[outer_close_end:]
 
+# ---------------------------------------------------------------------------
+# Tablas de la lectura pegadas desde Word (doppler venoso)
+# ---------------------------------------------------------------------------
+# El radiólogo pega en SIESA una tabla de Word (Estructura | Diámetro | Dilatación | Incompetencia | Valsalva |
+# Tromboflebitis) y SIESA la guarda como texto, una celda por renglón:
+#     Estructura / Diámetro / ... / Tromboflebitis / Unión safeno femoral / (vacío) / 3.8 mm / (vacío) / Negativa ...
+# El PDF salía con una celda por línea. Aquí se vuelve a armar la tabla: el encabezado son los renglones seguidos
+# desde "Estructura" (el último ya es el nombre de la primera fila) y cada fila es el nombre + un valor por columna.
+# Si algo no cuadra, el texto se deja como está.
+
+_SALTO_LINEA = re.compile(r'<br\s*/?>[ \t]*\r?\n?|</p\s*>\s*|</div\s*>\s*|\r?\n', re.IGNORECASE)
+_MAX_CELDA = 45   # una celda de la tabla es corta; un renglón más largo es texto del informe
+
+
+def _texto_linea(fragmento: str) -> str:
+    t = html_lib.unescape(re.sub(r'<[^>]+>', ' ', fragmento)).replace('\xa0', ' ')
+    return re.sub(r'\s+', ' ', t).strip()
+
+
+def _lineas_html(html: str) -> list:
+    """[(inicio, fin_con_salto, texto)] de cada renglón del HTML (separados por <br>, </p>, </div> o salto)."""
+    lineas, pos = [], 0
+    for m in _SALTO_LINEA.finditer(html):
+        lineas.append((pos, m.end(), _texto_linea(html[pos:m.start()])))
+        pos = m.end()
+    lineas.append((pos, len(html), _texto_linea(html[pos:])))
+    return lineas
+
+
+def _leer_tabla(lineas: list, i: int):
+    """Tabla que empieza en lineas[i] ('Estructura'): (encabezado, filas, índice de la última línea usada) o None."""
+    n = len(lineas)
+    corrida = []
+    j = i
+    while j < n and lineas[j][2]:
+        corrida.append(lineas[j][2])
+        j += 1
+    if len(corrida) < 4 or any(len(c) > _MAX_CELDA for c in corrida):
+        return None
+    encabezado, nombre = corrida[:-1], corrida[-1]
+    columnas = len(encabezado)
+    filas, fila, ultima = [], [nombre], j - 1
+    while j < n:
+        texto = lineas[j][2]
+        if not texto:
+            j += 1
+            continue
+        if len(fila) < columnas:                    # falta valor en la fila actual
+            if len(texto) > _MAX_CELDA:
+                return None
+            fila.append(texto)
+            ultima = j
+            j += 1
+            continue
+        # Fila completa: sigue otra fila solo si el nombre viene pegado (sin renglón vacío) y es corto
+        filas.append(fila)
+        if lineas[j - 1][2] and len(texto) <= _MAX_CELDA:
+            fila, ultima = [texto], j
+            j += 1
+            continue
+        fila = None
+        break
+    if fila is not None:
+        if len(fila) != columnas:
+            return None
+        filas.append(fila)
+    if len(filas) < 2:
+        return None
+    return encabezado, filas, ultima
+
+
+def _tabla_html(encabezado, filas) -> str:
+    celda = 'border:1px solid #999;padding:1px 6px;text-align:left;'
+    esc = html_lib.escape
+    cab = ''.join(f'<th style="{celda}background:#EEE;">{esc(c)}</th>' for c in encabezado)
+    cuerpo = ''.join(
+        '<tr style="page-break-inside:avoid;">' + ''.join(f'<td style="{celda}">{esc(c)}</td>' for c in f) + '</tr>'
+        for f in filas
+    )
+    return (f'<table style="border-collapse:collapse;margin:4px 0;font-size:inherit;">'
+            f'<thead><tr>{cab}</tr></thead><tbody>{cuerpo}</tbody></table>')
+
+
+def _rearmar_tablas_lectura(html: str) -> str:
+    """Vuelve a armar como tabla los bloques 'Estructura | Diámetro | ...' que SIESA guarda una celda por renglón."""
+    if not re.search(r'Estructura', html, re.IGNORECASE):
+        return html
+    for _ in range(10):                             # puede haber una tabla por miembro
+        lineas = _lineas_html(html)
+        hecho = False
+        for i, (inicio, _fin, texto) in enumerate(lineas):
+            if texto.lower() != 'estructura':
+                continue
+            tabla = _leer_tabla(lineas, i)
+            if not tabla:
+                continue
+            encabezado, filas, ultima = tabla
+            html = html[:inicio] + _tabla_html(encabezado, filas) + html[lineas[ultima][1]:]
+            hecho = True
+            break
+        if not hecho:
+            break
+    return html
+
+
 SIESA_REPORT_URL = (
     "http://192.168.1.209:8091/ZeusSalud/Reportes/CLIENTE//html/"
     "reporte_paraclinicoFormato.php"
@@ -280,6 +385,12 @@ def _fetch_pdf_siesa_item(estudio: int, id_admision: int) -> bytes:
 
         # Convertir tablas de LECTURA a divs para permitir saltos de página
         html = _destablar_lectura(html)
+        # Tablas de Word que SIESA guarda una celda por renglón (doppler venoso): se vuelven a armar. Va después
+        # de _destablar_lectura, que convierte en div todas las tablas de la lectura.
+        try:
+            html = _rearmar_tablas_lectura(html)
+        except Exception:
+            pass
 
         # Anclar URLs relativas al servidor SIESA
         html = html.replace(

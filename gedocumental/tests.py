@@ -3690,3 +3690,60 @@ class UnirResultadosLecturasTests(SimpleTestCase):
         out, _, crear = self._correr([501, 502], [])
         crear.assert_called_once()
         self.assertIn('crear RESULTADO', out)
+
+
+class RearmarTablaLecturaTests(SimpleTestCase):
+    """Doppler venoso: la tabla de Word que SIESA guarda una celda por renglón se vuelve a armar en el PDF."""
+
+    LINEAS = [
+        'SISTEMA SUPERFICIAL', 'Estructura', ' Diámetro', ' Dilatación', ' Incompetencia', ' Valsalva',
+        ' Tromboflebitis', ' Unión  safeno femoral', '  ', ' 3.8 mm', '  ', ' Negativa', '  ', ' Negativa', '  ',
+        ' Negativa', '  ', ' Negativa', ' Safena mayor  muslo', '  ', ' 2.6 mm', '  ', ' Negativa', '  ', ' Negativa',
+        '  ', ' Positivo', '  ', ' Negativa', ' Safena menor', ' mm', ' Negativa', ' Positivo', ' Positivo',
+        ' Negativa', '  ',
+        '  Incompetencia por reflujo del tercio proximal de la vena safena menor hallazgo que se asocia a varices',
+        'OPINION:',
+    ]
+
+    def _tabla(self, html):
+        import re
+        from gedocumental.views_siesa import _rearmar_tablas_lectura
+        salida = _rearmar_tablas_lectura(html)
+        filas = re.findall(r'<tr[^>]*>(.*?)</tr>', salida, re.S)
+        celdas = [[re.sub(r'<[^>]+>', '', c) for c in re.findall(r'<t[hd][^>]*>(.*?)</t[hd]>', f, re.S)] for f in filas]
+        return salida, celdas
+
+    def _comprobar(self, html):
+        salida, celdas = self._tabla(html)
+        self.assertEqual(celdas[0], ['Estructura', 'Diámetro', 'Dilatación', 'Incompetencia', 'Valsalva', 'Tromboflebitis'])
+        self.assertEqual(celdas[1], ['Unión safeno femoral', '3.8 mm', 'Negativa', 'Negativa', 'Negativa', 'Negativa'])
+        self.assertEqual(celdas[2], ['Safena mayor muslo', '2.6 mm', 'Negativa', 'Negativa', 'Positivo', 'Negativa'])
+        self.assertEqual(celdas[3], ['Safena menor', 'mm', 'Negativa', 'Positivo', 'Positivo', 'Negativa'])
+        self.assertEqual(len(celdas), 4)
+        # El texto de antes y de después de la tabla se conserva
+        self.assertIn('SUPERFICIAL', salida)
+        self.assertIn('Incompetencia por reflujo', salida)
+        self.assertIn('OPINION:', salida)
+        self.assertLess(salida.index('SUPERFICIAL'), salida.index('<table'))
+        self.assertLess(salida.index('</table>'), salida.index('Incompetencia por reflujo'))
+
+    def test_con_br(self):
+        self._comprobar('<div class="lectura">' + '<br />\r\n'.join(self.LINEAS) + '</div>')
+
+    def test_con_parrafos(self):
+        self._comprobar('<div>' + ''.join(f'<p>{l.replace(" ", "&nbsp;", 1)}</p>' for l in self.LINEAS) + '</div>')
+
+    def test_con_saltos_de_linea(self):
+        self._comprobar('<pre>' + '\r\n'.join(self.LINEAS) + '</pre>')
+
+    def test_dos_tablas(self):
+        bloque = '<br />'.join(self.LINEAS)
+        salida, celdas = self._tabla(f'<div>{bloque}<br />MIEMBRO IZQUIERDO<br />{bloque}</div>')
+        self.assertEqual(salida.count('<table'), 2)
+
+    def test_texto_sin_patron_no_cambia(self):
+        from gedocumental.views_siesa import _rearmar_tablas_lectura
+        html = '<p>Estructura</p><p>ósea conservada sin alteraciones en todo el trayecto evaluado del miembro</p>'
+        self.assertEqual(_rearmar_tablas_lectura(html), html)
+        html2 = '<br>'.join(['Estructura', 'Diámetro', 'Valsalva', 'Unión', '', '3 mm', '', 'Negativa'])
+        self.assertEqual(_rearmar_tablas_lectura(html2), html2)   # una sola fila: no es tabla
