@@ -96,6 +96,7 @@ class Command(BaseCommand):
             cups = None if [c.lower() for c in opts['cups']] == ['todos'] else opts['cups']
             encontradas = admisiones_con_varias_lecturas(opts['desde'], opts['hasta'], cups)
             self.stdout.write(f"Admisiones con 2+ lecturas desde {opts['desde']}: {len(encontradas)}")
+            self.stdout.flush()
             admisiones += encontradas
         if not admisiones:
             raise CommandError('Indique --admision o --desde.')
@@ -103,6 +104,7 @@ class Command(BaseCommand):
         for adm in dict.fromkeys(admisiones):
             estado = self._procesar(adm, opts['aplicar'], opts['forzar'])
             conteo[estado] = conteo.get(estado, 0) + 1
+            self.stdout.flush()   # con docker exec -i la salida se ve admisión por admisión
         prefijo = '' if opts['aplicar'] else '[SIMULACION, use --aplicar] '
         self.stdout.write(self.style.SUCCESS(f"{prefijo}Resumen: {conteo}"))
 
