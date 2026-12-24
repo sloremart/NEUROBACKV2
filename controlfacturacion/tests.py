@@ -754,3 +754,14 @@ class ConsultaRepetidaSiesaTests(SimpleTestCase):
         self.assertEqual([l['sis_deta_id'] for l in salida], [61884, 61900, 61901])   # queda la de admisiones
         self.assertEqual(salida[0]['repetida_siesa'], 2)
         self.assertEqual(_texto_zeus('NEUROLOG&amp;amp;amp;Iacute;A'), 'NEUROLOGÍA')
+
+
+class RxColumnaTotalTests(SimpleTestCase):
+    def test_871070_cantidad_3_se_paga_una_tarifa(self):
+        from types import SimpleNamespace as NS
+        t = NS(tipo='FIJO', valor=Decimal('19500'), por_unidad=False, cups='871070', grupo='TODOS',
+               descripcion='RADIOGRAFÍA DINÁMICA DE COLUMNA VERTEBRAL (3)', max_puntos=None, escalas='', porcentaje=0)
+        valor, alertas = h.calcular_honorario(t, 3, 135000, descripcion='RADIOGRAFÍA DINÁMICA DE COLUMNA VERTEBRAL')
+        self.assertEqual(valor, Decimal('19500'))
+        self.assertEqual(alertas, [])
+        self.assertFalse(h.paga_por_cantidad(t, 'RADIOGRAFÍA DINÁMICA DE COLUMNA VERTEBRAL'))

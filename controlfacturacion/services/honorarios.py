@@ -516,7 +516,9 @@ PREFIJOS_IMAGEN_POR_CANTIDAD = ('87', '881', '883')
 
 
 def es_imagen_por_cantidad(t, descripcion: str = '') -> bool:
-    if es_doppler(t):
+    # RX de columna total/dinámica (871060/871070): la tarifa ya es ×3 y SIESA las admisiona con cantidad 3 (las
+    # proyecciones): se paga una vez la tarifa (caso estudio 40609, 2026-12-24)
+    if es_doppler(t) or cups_lumier(getattr(t, 'cups', '') or '') in CUPS_RX_X3:
         return False
     return cups_lumier(getattr(t, 'cups', '') or '').startswith(PREFIJOS_IMAGEN_POR_CANTIDAD) or 'ECOGRAF' in plano(
         f"{descripcion} {getattr(t, 'descripcion', '')}")
@@ -635,6 +637,8 @@ def calcular_honorario(tarifa, cantidad, valor_facturado, procedimientos_admisio
         return _redondear(valor), alertas   # la cantidad ya eligió la tarifa unilateral o bilateral
     if es_imagen_por_cantidad(tarifa, descripcion):
         return _redondear(valor * cantidad), alertas
+    if cups_lumier(getattr(tarifa, 'cups', '') or '') in CUPS_RX_X3 and cantidad <= 3:
+        return _redondear(valor), alertas   # las 3 proyecciones ya están en la tarifa
     if cantidad > 1:
         alertas.append(f"Cantidad {int(cantidad)}: la tarifa es por estudio, verificar")
     return _redondear(valor), alertas
