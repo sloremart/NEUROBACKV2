@@ -129,6 +129,7 @@ SQL_CONTRATOS_CON_AUTORIZACION = """
       AND UPPER(co.alias) NOT LIKE '%%COLMEDICA LINEA ZAFIRO%%' AND UPPER(co.alias) NOT LIKE '%%COLSANITAS PLAN INTEGRAL%%'
       AND UPPER(co.alias) NOT LIKE '%%AXA COLPATRIA%%'   -- SOAT (regla 2026-11-19)
       AND UPPER(co.alias) NOT LIKE '%%PREVISORA SOAT%%'   -- no requiere autorización (regla 2026-12-02)
+      AND UPPER(co.alias) NOT LIKE '%%CONFIANZA IPS%%'    -- solo orden (regla 2026-12-28)
     GROUP BY sm.contrato
     HAVING COUNT(*) >= %s
        AND 100.0 * SUM(CASE WHEN ISNULL(LTRIM(RTRIM(sm.nro_autoriza)), '') NOT IN ('', '0') THEN 1 ELSE 0 END)

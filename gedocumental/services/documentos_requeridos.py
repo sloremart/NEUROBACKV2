@@ -11,6 +11,7 @@ Documentos que el admisionista debe cargar en cada admisión, según el contrato
   IPS Solimed ...................................... solo COMPROBANTE (orden y autorización no son obligatorias)
   Bolívar Póliza ................................... ORDEN + COMPROBANTE (no requiere autorización)
   Previsora SOAT y AXA Colpatria (SOAT) ............ ORDEN + COMPROBANTE (no requiere autorización)
+  Confianza IPS .................................... ORDEN + COMPROBANTE (no requiere autorización)
   Particular ....................................... no se validan documentos
   Admisión solo de anestesiología (890226, 890326,
   998701, 998702) ................................. no se exigen documentos (complemento de la resonancia)
@@ -36,7 +37,8 @@ CONTRATOS_SOLO_COMPROBANTE = ('SOLIMED',)
 # Previsora SOAT: no requiere autorización (regla 2026-12-02, caso 39020). Ojo: FOMAG se llama "...FIDUCIARIA LA
 # PREVISORA" y sí la exige; Bolívar SOAT también la exige (solo Bolívar Póliza no)
 CONTRATOS_SIN_AUTORIZACION = ('BOLIVAR POLIZA', 'COLMEDICA LINEA ZAFIRO', 'COLSANITAS PLAN INTEGRAL',
-                              'AXA COLPATRIA', 'PREVISORA SOAT')
+                              'AXA COLPATRIA', 'PREVISORA SOAT',
+                              'CONFIANZA IPS')   # Confianza IPS: solo orden (regla 2026-12-28)
 # Colsanitas: contratos en que la consulta de PRIMERA VEZ no requiere orden (el control sí)
 COLSANITAS_SIN_ORDEN_PRIMERA_VEZ = ('COLSANITAS PLAN INTEGRAL',)
 UFUNCIONAL_CONSULTA = 1   # CONSULTA EXTERNA en Zeus

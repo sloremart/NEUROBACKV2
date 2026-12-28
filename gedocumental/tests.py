@@ -656,6 +656,11 @@ class DocumentosRequeridosTests(SimpleTestCase):
         self.assertEqual(self.f('IPS SOLIMED JD SAS', False, set()), ['COMPROBANTE'])
         self.assertEqual(self.f('IPS SOLIMED JD SAS', True, {'COMPROBANTE'}), [])
 
+    def test_confianza_ips_solo_orden(self):
+        # Regla 2026-12-28: Confianza IPS pide orden; la autorización no es obligatoria
+        self.assertEqual(self.f('CONFIANZA IPS S.A.S', False, {'COMPROBANTE'}), ['ORDEN'])
+        self.assertEqual(self.f('CONFIANZA IPS S.A.S', False, {'ORDEN', 'COMPROBANTE'}), [])
+
     def test_colsanitas_procedimiento_sin_orden(self):
         self.assertEqual(self.f('COLSANITAS PLAN INTEGRAL', False, {'AUTORIZACION', 'COMPROBANTE'}), [])
 
