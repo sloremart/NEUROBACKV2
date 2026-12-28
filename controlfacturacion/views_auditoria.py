@@ -213,6 +213,12 @@ def _lineas_zeus_sin_cache(periodo: str) -> list[dict]:
               AND NOT (EXISTS (SELECT 1 FROM citas c WHERE c.estudio = sd.estudio)
                        AND NOT EXISTS (SELECT 1 FROM citas c WHERE c.estudio = sd.estudio
                                        AND LTRIM(RTRIM(ISNULL(c.estado, ''))) NOT IN ('C', 'CA', 'NC', 'I', 'IN', 'INC')))
+              -- Procedimiento del médico en consultorio (bloqueos 0531, infiltraciones/toxina 8614, biopsias 8511) con la
+              -- cita sin atender (CC): siempre quedan en 'A' cuando se hacen (caso 42171, toxina no atendida)
+              AND NOT (LEFT(LTRIM(sd.cod_servicio), 4) IN ('0531', '8614', '8511')
+                       AND EXISTS (SELECT 1 FROM citas c WHERE c.estudio = sd.estudio)
+                       AND NOT EXISTS (SELECT 1 FROM citas c WHERE c.estudio = sd.estudio
+                                       AND LTRIM(RTRIM(ISNULL(c.estado, ''))) = 'A'))
               -- Consulta sin historia clínica en Zeus: el paciente no fue atendido (caso 34858)
               AND NOT (LEFT(LTRIM(sd.cod_servicio), 4) IN ('8902', '8903')
                        AND NOT EXISTS (SELECT 1 FROM hcingres hc WHERE hc.con_estudio = sd.estudio))
