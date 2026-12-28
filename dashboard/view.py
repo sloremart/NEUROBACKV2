@@ -1378,7 +1378,7 @@ GRUPOS = {
         "min": 42,
         "ref": 47,
         "max": 52,
-        "valor_mes": 35070488
+        "valor_mes": 28784351   # tarifa x ref (612.433 x 47), como se factura (nov 2026)
     },
     "CONSULTA DE  OTROS PROCEDIMIENTOS": {
         "cups": {"891515", "891514", "930820", "891511", "891509", "930860", "891530", "952303", "954626", "952302", "930103", "930821", "954624", "954625"},
@@ -1553,7 +1553,8 @@ GRUPOS_MRC = {
                  "891703-1", "891703PED"},
         "tarifa": 612433,
         "min": 42, "ref": 47, "max": 52,
-        "valor_mes": 35070488,
+        # tarifa x ref (612.433 x 47): era 35.070.488, copiado de "otros procedimientos" (corregido 2026-12-28)
+        "valor_mes": 28784351,
     },
     # "OTROS PROCEDIMIENTOS" (electromiografía, neuroconducción, potenciales evocados...) salió del contrato MRC
     # en octubre de 2026: ya no se admiten por MRC (agosto 153 estudios, septiembre 154, octubre 2, noviembre 0)
