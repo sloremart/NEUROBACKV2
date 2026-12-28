@@ -44,6 +44,11 @@ class LoginView(APIView):
 
         user = authenticate(username=username, password=password)
         if user is None:
+            # authenticate() no devuelve a los usuarios inactivos (is_active = 0): avisar que está desactivada
+            inactivo = CustomUser.objects.filter(username=username, is_active=False).first()
+            if inactivo is not None and inactivo.check_password(password):
+                return Response({'success': False, 'detail': 'Esta cuenta está desactivada.'},
+                                status=status.HTTP_403_FORBIDDEN)
             return Response({'success': False, 'detail': 'Usuario o contraseña incorrectos.'}, status=status.HTTP_401_UNAUTHORIZED)
 
         if not user.is_active:
