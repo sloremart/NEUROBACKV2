@@ -67,6 +67,39 @@ def _opcion(valor) -> str:
     return str(valor or '').upper().strip().replace(' ', '_')
 
 
+_HORAS_SUFIJO = re.compile(r'^8919\d\d-(\d{1,2})$')          # 891901-12 = videotelemetría de 12 horas
+_HORAS_TEXTO = re.compile(r'\b(\d{1,2})\s*HORAS?\b')
+
+
+def _horas_cups(codigo: str, descripcion: str) -> int | None:
+    """Horas de una videotelemetría/monitorización (891901-12, '... 12 HORAS'); None si el CUPS no las indica."""
+    codigo, descripcion = (codigo or '').strip().upper(), (descripcion or '').upper()
+    m = _HORAS_SUFIJO.match(codigo)
+    if not m and codigo.startswith('8919'):
+        m = _HORAS_TEXTO.search(descripcion)
+    return int(m.group(1)) if m and int(m.group(1)) > 0 else None
+
+
+def resumen_servicios(filas) -> tuple[list, int]:
+    """
+    filas: (descripción, total, cantidad, cups) de los procedimientos de sis_deta.
+    Devuelve ([(descripción, total)], sesiones). La videotelemetría en Sanitas Evento se cobra POR HORA: si el
+    cargo quedó con menos cantidad que las horas del CUPS (p. ej. cantidad 1 al regenerarse con la de la cita),
+    el total y las sesiones se toman por las horas del CUPS (caso 43403: 891901 12 horas, 60.199 la hora,
+    copago 17,3 % = 124.973; se esperaba el de una hora, 10.414).
+    """
+    servicios, sesiones = [], 0
+    for fila in filas:
+        desc, total, cantidad = fila[0] or '', float(fila[1] or 0), float(fila[2] or 1) or 1.0
+        horas = _horas_cups(fila[3] if len(fila) > 3 else '', desc)
+        if horas and horas > cantidad:
+            total = total / cantidad * horas
+            cantidad = float(horas)
+        servicios.append((desc, total))
+        sesiones += cantidad
+    return servicios, int(sesiones)
+
+
 def datos_recaudo_zeus(estudio: int) -> dict | None:
     """Contrato, régimen, tipo de afiliado, servicios y recaudos válidos de la admisión en Zeus."""
     try:
@@ -81,12 +114,11 @@ def datos_recaudo_zeus(estudio: int) -> dict | None:
             # Solo los PROCEDIMIENTOS: SIESA liquida el copago sobre ellos, no sobre los artículos (medio de
             # contraste, jeringas, catéter...). Caso 34368: 11.5 % de 494.400 + 571.468 = 122.600 cobrado
             cursor.execute(
-                "SELECT LTRIM(RTRIM(descripcion)), ISNULL(total, 0), ISNULL(cantidad, 1) FROM sis_deta "
+                "SELECT LTRIM(RTRIM(descripcion)), ISNULL(total, 0), ISNULL(cantidad, 1), "
+                "LTRIM(RTRIM(cod_servicio)) FROM sis_deta "
                 "WHERE estudio = %s AND ISNULL(LTRIM(RTRIM(TipoItem)), 'Procedimiento') IN ('Procedimiento', '')",
                 [estudio])
-            filas = cursor.fetchall()
-            servicios = [(d or '', float(t or 0)) for d, t, _ in filas]
-            sesiones = int(sum(float(c or 1) for _, _, c in filas))
+            servicios, sesiones = resumen_servicios(cursor.fetchall())
             cursor.execute(
                 "SELECT UPPER(LTRIM(RTRIM(descripcion))), SUM(valor) FROM pagos "
                 "WHERE con_estudio = %s AND activo = 1 GROUP BY UPPER(LTRIM(RTRIM(descripcion)))", [estudio])

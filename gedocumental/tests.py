@@ -2045,6 +2045,27 @@ class RecaudoTests(SimpleTestCase):
     def test_copago_correcto_beneficiario(self):
         self.assertIsNone(self._verificar({'requiere_pago': 'SI', 'categoria': 'B'}, copago=17300.0))
 
+    def test_videotelemetria_evento_por_hora(self):
+        # Caso 43403: Sanitas Evento, 891901 de 12 horas a 60.199 la hora; el cargo estaba con cantidad 1.
+        # Copago categoría B (17,3 %) sobre las 12 horas = 124.973, no el de una hora (10.414)
+        desc = 'MONITORIZACIÓN ELECTROENCEFALOGRAFICA POR VIDEO Y RADIO 12 HORAS'
+        for cups in ('891901-12', '891901'):
+            servicios, sesiones = recaudo.resumen_servicios([(desc, 60199.0, 1.0, cups)])
+            self.assertEqual(sesiones, 12)
+            self.assertAlmostEqual(servicios[0][1], 722388.0)
+            zeus = dict(contrato='SANITAS EVENTO CONTRIBUTIVO', servicios=servicios, valor_servicios=722388.0,
+                        sesiones=sesiones, copago=124973.0)
+            self.assertIsNone(self._verificar({'requiere_pago': 'SI', 'categoria': 'B'}, **zeus))
+            # La IA leyó el valor de una hora en la autorización: lo cobrado son las 12 horas
+            self.assertIsNone(self._verificar({'requiere_pago': 'SI', 'tipo_cobro': 'COPAGO', 'valor': '10414'},
+                                              **zeus))
+        # Con la cantidad ya en 12 no se multiplica dos veces
+        servicios, sesiones = recaudo.resumen_servicios([(desc, 722388.0, 12.0, '891901-12')])
+        self.assertEqual((sesiones, servicios[0][1]), (12, 722388.0))
+        # Otros CUPS no cambian aunque el nombre diga horas
+        servicios, sesiones = recaudo.resumen_servicios([('ECOGRAFIA 2 HORAS', 100000.0, 1.0, '881201')])
+        self.assertEqual((sesiones, servicios[0][1]), (1, 100000.0))
+
     def test_subsidiado_copago_en_consulta(self):
         # Caso 38630: Capital Salud subsidiado, "PAGUE ... LA SUMA DE $6.200" sin tipo; la IA supone cuota
         # moderadora por ser consulta, pero en subsidiado solo existe el copago
