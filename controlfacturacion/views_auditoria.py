@@ -188,10 +188,7 @@ def _lineas_zeus_sin_cache(periodo: str) -> list[dict]:
                    CASE WHEN ISNULL(sm.Prefijo, '') <> ''
                         THEN LTRIM(RTRIM(sm.Prefijo)) + ' ' + LTRIM(RTRIM(ISNULL(sm.NumeroFactura, '')))
                         ELSE '' END,
-                   CAST(sd.fecha_servicio AS DATE),
-                   CASE WHEN LEFT(LTRIM(sd.cod_servicio), 4) IN ('8902', '8903')
-                             AND NOT EXISTS (SELECT 1 FROM hcingres hc WHERE hc.con_estudio = sd.estudio)
-                        THEN 1 ELSE 0 END
+                   CAST(sd.fecha_servicio AS DATE)
             FROM sis_deta sd
             JOIN sis_maes sm       ON sm.con_estudio = sd.estudio
             LEFT JOIN sis_paci sp  ON sm.autoid = sp.autoid
@@ -222,13 +219,9 @@ def _lineas_zeus_sin_cache(periodo: str) -> list[dict]:
                        AND EXISTS (SELECT 1 FROM citas c WHERE c.estudio = sd.estudio)
                        AND NOT EXISTS (SELECT 1 FROM citas c WHERE c.estudio = sd.estudio
                                        AND LTRIM(RTRIM(ISNULL(c.estado, ''))) = 'A'))
-              -- Consulta sin historia clínica en Zeus: el paciente no fue atendido (caso 34858). Salvo la admisión que
-              -- facturación crea SIN cita y ya facturada (jornadas, consultas sin HC en Zeus; casos 42272/42273
-              -- Dra. Angélica, 2026-12-29): se muestra con alerta
+              -- Consulta sin historia clínica en Zeus: el paciente no fue atendido (caso 34858)
               AND NOT (LEFT(LTRIM(sd.cod_servicio), 4) IN ('8902', '8903')
-                       AND NOT EXISTS (SELECT 1 FROM hcingres hc WHERE hc.con_estudio = sd.estudio)
-                       AND (EXISTS (SELECT 1 FROM citas c WHERE c.estudio = sd.estudio)
-                            OR ISNULL(sm.Prefijo, '') = ''))
+                       AND NOT EXISTS (SELECT 1 FROM hcingres hc WHERE hc.con_estudio = sd.estudio))
             """,
             [DIAS_FECHA_ATENCION, inicio.isoformat(), fin.isoformat(), inicio.isoformat(), fin.isoformat(),
              inicio.isoformat(), fin.isoformat()],
@@ -236,7 +229,7 @@ def _lineas_zeus_sin_cache(periodo: str) -> list[dict]:
         filas = cur.fetchall()
     lineas = []
     for (sid, estudio, fecha, cod, desc, cant, total, medico, paciente, tipo_id, num_id, contrato,
-         factura, fecha_siesa, sin_hc) in filas:
+         factura, fecha_siesa) in filas:
         if h.excluido(cod):
             continue
         lineas.append({
@@ -247,7 +240,7 @@ def _lineas_zeus_sin_cache(periodo: str) -> list[dict]:
             'paciente': _reparar_texto(' '.join((paciente or '').split())),
             'tipo_id': tipo_id or '', 'documento': re.sub(r'\D', '', num_id or ''),
             'contrato': _reparar_texto(contrato or ''), 'factura': factura or '',
-            'fecha_siesa': fecha_siesa if fecha_siesa != fecha else None, 'sin_hc': bool(sin_hc),
+            'fecha_siesa': fecha_siesa if fecha_siesa != fecha else None,
         })
     lineas = _sin_consultas_duplicadas(lineas)
     lineas = _por_mes_de_lectura(lineas)
@@ -706,9 +699,6 @@ def construir(periodo: str) -> dict:
         l['honorario'] = h.honorario_final(calculado, l['estado'], l['valor_ajustado'], l['valor_glosa'])
         base = l['valor_ajustado'] if l['valor_ajustado'] is not None else calculado
         l['valor_glosado'] = (base - l['honorario']) if l['estado'] == 'GLOSA' else Decimal(0)
-        if l.get('sin_hc'):
-            alertas.append('Consulta sin cita ni historia clínica en Zeus (admisión creada por facturación): '
-                           'verificar el soporte de la atención')
         if l.get('repetida_siesa'):
             alertas.append(f"La consulta está cargada {l['repetida_siesa']} veces en esta admisión de SIESA "
                            f"(admisiones y la historia clínica): se paga una; corregir en SIESA")
