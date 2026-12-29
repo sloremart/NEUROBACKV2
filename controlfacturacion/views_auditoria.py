@@ -552,6 +552,18 @@ def construir(periodo: str) -> dict:
 
         # El médico al que se le paga debe ser el que firma el RESULTADO de la admisión (regla 2026-11-30)
         mr = res_medico.get(l['estudio'])
+        # Procedimiento que no es de imágenes (infiltración, bloqueo...) con el resultado firmado solo por radiólogos:
+        # es el informe de la guía ecográfica, no quien hizo el procedimiento. No se le pasa al radiólogo
+        # (caso 43013, infiltración de la Dra. Maira movida al Dr. García Rossi, 2026-12-29)
+        if mr and mr['cods'] and not h.es_imagen(l['cod_servicio']):
+            no_radiologos = {c for c in mr['cods']
+                             if not re.search(h.ESPECIALIDADES_IMAGEN, h.plano(medicos.get(c, {}).get('especialidad', '')))}
+            if not no_radiologos:
+                firma = ', '.join(sorted(medicos.get(c, {}).get('nombre', str(c)) for c in mr['cods']))
+                l['_resultado_reasignado'] = {'estado': 'OK', 'firma': f"{firma} (informe de imagen de apoyo)"}
+                mr = None
+            elif no_radiologos != mr['cods']:
+                mr = dict(mr, cods=no_radiologos)
         if (mr and l['tipo'] == 'SERVICIO' and l['cod_medico'] != SIN_MEDICO
                 and h.valida_medico_resultado(l['cod_servicio'], l['descripcion'],
                                               medicos.get(l['cod_medico'], {}).get('especialidad', ''))):
