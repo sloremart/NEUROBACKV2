@@ -10,7 +10,7 @@ Documentos que el admisionista debe cargar en cada admisión, según el contrato
   MRC .............................................. ORDEN + COMPROBANTE (no lleva autorización)
   IPS Solimed ...................................... solo COMPROBANTE (orden y autorización no son obligatorias)
   Bolívar Póliza ................................... ORDEN + COMPROBANTE (no requiere autorización)
-  Previsora SOAT y AXA Colpatria (SOAT) ............ ORDEN + COMPROBANTE (no requiere autorización)
+  Previsora SOAT, Mundial SOAT y AXA Colpatria ..... ORDEN + COMPROBANTE (no requiere autorización)
   Confianza IPS .................................... ORDEN + COMPROBANTE (no requiere autorización)
   Particular ....................................... no se validan documentos
   Admisión solo de anestesiología (890226, 890326,
@@ -38,6 +38,7 @@ CONTRATOS_SOLO_COMPROBANTE = ('SOLIMED',)
 # PREVISORA" y sí la exige; Bolívar SOAT también la exige (solo Bolívar Póliza no)
 CONTRATOS_SIN_AUTORIZACION = ('BOLIVAR POLIZA', 'COLMEDICA LINEA ZAFIRO', 'COLSANITAS PLAN INTEGRAL',
                               'AXA COLPATRIA', 'PREVISORA SOAT',
+                              'MUNDIAL SOAT',    # Mundial SOAT: solo orden (regla 2026-12-30, caso 41339)
                               'CONFIANZA IPS')   # Confianza IPS: solo orden (regla 2026-12-28)
 # Colsanitas: contratos en que la consulta de PRIMERA VEZ no requiere orden (el control sí)
 COLSANITAS_SIN_ORDEN_PRIMERA_VEZ = ('COLSANITAS PLAN INTEGRAL',)

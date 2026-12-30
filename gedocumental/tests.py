@@ -661,6 +661,12 @@ class DocumentosRequeridosTests(SimpleTestCase):
         self.assertEqual(self.f('CONFIANZA IPS S.A.S', False, {'COMPROBANTE'}), ['ORDEN'])
         self.assertEqual(self.f('CONFIANZA IPS S.A.S', False, {'ORDEN', 'COMPROBANTE'}), [])
 
+    def test_mundial_soat_solo_orden(self):
+        # Regla 2026-12-30 (caso 41339): Mundial SOAT no requiere autorización; Bolívar SOAT sí
+        self.assertEqual(self.f('MUNDIAL SOAT', False, {'ORDEN', 'COMPROBANTE'}), [])
+        self.assertEqual(self.f('MUNDIAL SOAT', False, {'COMPROBANTE'}), ['ORDEN'])
+        self.assertIn('AUTORIZACION', self.f('BOLIVAR SOAT', False, {'ORDEN', 'COMPROBANTE'}))
+
     def test_colsanitas_procedimiento_sin_orden(self):
         self.assertEqual(self.f('COLSANITAS PLAN INTEGRAL', False, {'AUTORIZACION', 'COMPROBANTE'}), [])
 
