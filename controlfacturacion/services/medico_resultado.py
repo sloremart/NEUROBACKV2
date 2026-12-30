@@ -23,7 +23,10 @@ logger = logging.getLogger(__name__)
 # Renglones que nombran a un médico que NO es quien hizo el estudio
 RENGLON_OTRO_MEDICO = re.compile(
     r'REMIT|SOLICIT|ORDENAD|ORDENA\b|TRATANTE|IMPRES|IMPRIM|TRANSCRI|REFIER|ENVIAD|ENVIA\b|USUARIO|REMISION|'
-    r'INTERCONSULTA|DIRIGID|SE REMITE|REMITE A|CONTROL CON|VALORACION POR|CITA CON', re.IGNORECASE)
+    r'INTERCONSULTA|DIRIGID|SE REMITE|REMITE A|CONTROL CON|VALORACION POR|CITA CON|'
+    # Encabezado del equipo de polisomnografía (Cadwell): "Physician: SALINAS EDNA" es el médico de la agenda,
+    # no quien lee; la que firma va en el sello (caso 14176, Dra. Karen Rizcala, 2026-12-30)
+    r'PHYSICIAN|TECHNICIAN', re.IGNORECASE)
 MIN_TEXTO = 80          # menos caracteres = PDF escaneado (se lee la imagen)
 PRIMERAS_PAGINAS = 3    # el nombre se busca en las primeras páginas y en las últimas (polisomnografía: firma en la 2)
 TIEMPO_IA = 90          # segundos máximos de espera a la IA (antes podía quedarse 10 min)

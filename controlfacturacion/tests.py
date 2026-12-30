@@ -765,3 +765,14 @@ class RxColumnaTotalTests(SimpleTestCase):
         self.assertEqual(valor, Decimal('19500'))
         self.assertEqual(alertas, [])
         self.assertFalse(h.paga_por_cantidad(t, 'RADIOGRAFÍA DINÁMICA DE COLUMNA VERTEBRAL'))
+
+
+class MedicoResultadoSuenoTests(SimpleTestCase):
+    def test_physician_del_encabezado_no_es_quien_firma(self):
+        from controlfacturacion.services.medico_resultado import medicos_en_texto
+        medicos = [{'codigo': 25, 'nombre': 'EDNA ROCIO GONZALEZ SALINAS', 'especialidad': 'NEUROLOGIA'},
+                   {'codigo': 68, 'nombre': 'KAREN HELENA RIZCALA', 'especialidad': 'NEUROLOGIA'}]
+        texto = ("Patient: BETANCOURT RIVEROS, MARIA NELLY Study Type: Diagnostic PSG\n"
+                 "Physician: SALINAS EDNA Ref. Physician:\nTechnician: BOBADILLA NEDY\nSLEEP STAGING REPORT")
+        self.assertEqual(medicos_en_texto(texto, medicos), set())          # el sello lo lee la IA
+        self.assertEqual(medicos_en_texto(texto + "\nDra. Karen Rizcala Garcia", medicos), {68})
