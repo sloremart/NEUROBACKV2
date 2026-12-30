@@ -2051,6 +2051,16 @@ class RecaudoTests(SimpleTestCase):
     def test_copago_correcto_beneficiario(self):
         self.assertIsNone(self._verificar({'requiere_pago': 'SI', 'categoria': 'B'}, copago=17300.0))
 
+    def test_sedacion_no_es_hallazgo_de_recaudo(self):
+        # Regla 2026-12-30 (caso 41916): todo lo que tenga que ver con sedación no se valida
+        from gedocumental.services import recaudo
+        self.assertTrue(recaudo.menciona_sedacion('883101 RESONANCIA MAGNETICA DE CEREBRO S- SEDACIÓN'))
+        self.assertTrue(recaudo.menciona_sedacion('RNM DE CEREBRO BAJO SEDACION'))
+        self.assertFalse(recaudo.menciona_sedacion('883101 RESONANCIA MAGNETICA DE CEREBRO'))
+        with mock.patch.object(recaudo, 'con_sedacion', return_value=False):
+            self.assertIsNone(recaudo.verificar_recaudo(
+                {'requiere_pago': 'SI', 'tipo_cobro': 'COPAGO', 'valor': '54386', 'sedacion': 'SI'}, 41916))
+
     def test_videotelemetria_evento_por_hora(self):
         # Caso 43403: Sanitas Evento, 891901 de 12 horas a 60.199 la hora; el cargo estaba con cantidad 1.
         # Copago categoría B (17,3 %) sobre las 12 horas = 124.973, no el de una hora (10.414)

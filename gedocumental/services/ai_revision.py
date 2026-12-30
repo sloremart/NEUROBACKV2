@@ -3712,7 +3712,9 @@ def _recaudo_validador_sanitas(texto: str, datos_admision: dict) -> dict | None:
 
 def _agregar_hallazgo_recaudo(resultado: dict, datos_admision: dict, texto: str = '') -> None:
     """Compara las condiciones de pago de la autorización con lo recaudado en SIESA (sin otra llamada a la IA)."""
-    from gedocumental.services.recaudo import verificar_recaudo
+    from gedocumental.services.recaudo import menciona_sedacion, verificar_recaudo
+    if menciona_sedacion(texto) or menciona_sedacion(' '.join(str(c) for c in (datos_admision.get('cups') or []))):
+        return   # todo lo que tenga que ver con sedación no es hallazgo de recaudo (regla 2026-12-30, caso 41916)
     del_texto = _recaudo_validador_sanitas(texto, datos_admision)
     if del_texto:
         leido = resultado.get("recaudo") if isinstance(resultado.get("recaudo"), dict) else {}

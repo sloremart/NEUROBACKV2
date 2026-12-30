@@ -36,8 +36,17 @@ AFILIADO_ZEUS = {1: 'COTIZANTE', 2: 'BENEFICIARIO', 3: 'COTIZANTE', 4: 'COTIZANT
 VALIDAR_TIPO_AFILIADO = False
 # Sedación de resonancia/imágenes: siempre va en una admisión aparte de la del estudio, y el copago se cobra
 # sobre los dos servicios en una sola de ellas; en esas admisiones no se valida el recaudo (regla 2026-11-19)
-CUPS_SEDACION = ('998702',)
+# Regla 2026-12-30 (caso 41916): todo lo que tenga que ver con sedación no es hallazgo de recaudo: soporte
+# anestésico (998701), cita de SOPORTE SEDACION (asunto 17) aunque no se haya admitido, o autorización que la nombra
+CUPS_SEDACION = ('998702', '998701')
+ASUNTO_SEDACION = 17
 DIAS_PAREJA_SEDACION = 3
+_SEDACION_TEXTO = re.compile(r'SEDACI[OÓ]N|SEDAD[OA]\b|ANESTESI', re.IGNORECASE)
+
+
+def menciona_sedacion(texto) -> bool:
+    """El documento (autorización, validador) nombra una sedación o anestesia ('S-SEDACIÓN', 'BAJO SEDACION')."""
+    return bool(_SEDACION_TEXTO.search(str(texto or '')))
 TOLERANCIA_PESOS = 100   # SIESA redondea el copago a la centena
 
 
@@ -191,8 +200,9 @@ def _esperado_sanitas(z: dict, categoria: str, afiliado: str):
 
 def con_sedacion(estudio) -> bool:
     """
-    True si la admisión es de una pareja estudio + sedación (998702): la propia admisión tiene la sedación, u otra
-    admisión del mismo paciente (no anulada, ±3 días) la tiene. Caso 36888 (resonancia) / 36889 (sedación).
+    True si la admisión es de una pareja estudio + sedación (998702/998701): la propia admisión tiene la sedación,
+    otra admisión del mismo paciente (no anulada, ±3 días) la tiene, o el paciente tiene una cita de sedación
+    (no cancelada ni incumplida, ±3 días). Caso 36888 (resonancia) / 36889 (sedación); 41916 (cita sin admitir).
     """
     try:
         marcas = ', '.join(['%s'] * len(CUPS_SEDACION))
@@ -203,8 +213,17 @@ def con_sedacion(estudio) -> bool:
                 "JOIN sis_deta d ON d.estudio = m.con_estudio AND ISNULL(d.ItemRevertido, 0) = 0 "
                 f"WHERE actual.con_estudio = %s AND LEFT(LTRIM(d.cod_servicio), 6) IN ({marcas}) "
                 "AND ABS(DATEDIFF(day, d.fecha_servicio, "
-                "    (SELECT MIN(fecha_servicio) FROM sis_deta WHERE estudio = actual.con_estudio))) <= %s",
-                [int(estudio), *CUPS_SEDACION, DIAS_PAREJA_SEDACION])
+                "    (SELECT MIN(fecha_servicio) FROM sis_deta WHERE estudio = actual.con_estudio))) <= %s "
+                # Cita de sedación del paciente (asunto SOPORTE SEDACION o CUPS de sedación), aunque no se haya
+                # admitido ni facturado (caso 41916: la cita de sedación quedó pendiente)
+                "UNION ALL "
+                "SELECT TOP 1 1 FROM sis_maes actual "
+                "JOIN citas c ON c.autoid = actual.autoid AND ISNULL(c.estado, '') NOT IN ('C', 'I') "
+                f"WHERE actual.con_estudio = %s AND (c.asunto = %s OR EXISTS (SELECT 1 FROM citas_procedimientos cp "
+                f"    WHERE cp.id_cita = c.id AND LEFT(LTRIM(cp.id_procedimiento), 6) IN ({marcas}))) "
+                "AND ABS(DATEDIFF(day, c.fecha, actual.fecha_ing)) <= %s",
+                [int(estudio), *CUPS_SEDACION, DIAS_PAREJA_SEDACION,
+                 int(estudio), ASUNTO_SEDACION, *CUPS_SEDACION, DIAS_PAREJA_SEDACION])
             return cursor.fetchone() is not None
     except Exception as exc:
         logger.warning("No se pudo verificar si %s tiene sedación: %s", estudio, exc)
@@ -218,8 +237,8 @@ def verificar_recaudo(recaudo_doc: dict, estudio) -> tuple[str, str] | None:
     """
     if not isinstance(recaudo_doc, dict) or not estudio:
         return None
-    if con_sedacion(estudio):
-        return None   # estudio + sedación en dos admisiones: el copago no se valida
+    if _opcion(recaudo_doc.get('sedacion')) == 'SI' or con_sedacion(estudio):
+        return None   # todo lo que tenga que ver con sedación: el copago no se valida (regla 2026-12-30)
     requiere = _opcion(recaudo_doc.get('requiere_pago'))
     tipo_doc = _opcion(recaudo_doc.get('tipo_cobro'))
     valor_doc = _numero(recaudo_doc.get('valor'))
